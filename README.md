@@ -1,17 +1,53 @@
-# padel_score
+# PadelScore
 
-A new Flutter project.
+Appli mobile pour suivre ses sessions de padel entre amis et en tirer des statistiques. Écrite en Flutter : Android d'abord, build iOS possible.
 
-## Getting Started
+## Fonctionnalités
 
-This project is a starting point for a Flutter application.
+- **Saisie d'une session** : date et heure, lieu avec autocomplétion, 2 à 4 joueurs, format de set (6 jeux, 9 jeux ou personnalisé), un ou plusieurs matchs avec équipes au choix et score set par set. Simple et double.
+- **Joueurs mémorisés** : les partenaires sont réutilisés d'une session à l'autre.
+- **Statistiques** : % de matchs, sets et jeux gagnés, par période et par joueur ; bilan avec chaque partenaire, contre chaque adversaire et par lieu ; série en cours, record, plus large victoire, bête noire, badges.
+- **Classement** : Elo du groupe (calculé par équipe, adapté aux partenaires tournants) et meilleure paire.
+- **Partage** : récap d'une session en image, à envoyer par n'importe quelle appli.
 
-A few resources to get you started if this is your first Flutter project:
+## Lancer le projet
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Prérequis : [Flutter](https://docs.flutter.dev/get-started/install) 3.47 ou plus récent.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter pub get
+flutter run              # sur un appareil ou émulateur connecté
+flutter test             # tests du calcul des stats et de l'Elo
+flutter build apk --release
+flutter build ios        # nécessite un Mac, Xcode et une équipe de signature
+```
+
+## Organisation du code
+
+| Fichier | Rôle |
+| --- | --- |
+| `lib/models.dart` | Joueur, session, match, set ; sérialisation JSON |
+| `lib/store.dart` | État de l'appli et sauvegarde locale |
+| `lib/stats.dart` | Calcul des statistiques, de l'Elo et des badges (pur Dart, testé) |
+| `lib/places.dart` | Recherche de lieux |
+| `lib/theme.dart` | Couleurs et thème (`kAccent` pour la couleur d'accent) |
+| `lib/screens/` | Écrans : accueil, sessions, saisie, stats, classement, joueurs, partage |
+
+## Données et vie privée
+
+- Tout est stocké **sur le téléphone**, dans un fichier JSON du dossier de l'appli. Pas de compte, pas de serveur. Désinstaller l'appli efface les données.
+- La recherche de lieux envoie le texte saisi au service [Photon](https://photon.komoot.io) (données OpenStreetMap). Hors ligne, le lieu reste saisissable librement.
+
+## Règles de calcul
+
+- Un match est gagné aux sets, puis aux jeux en cas d'égalité de sets ; sinon c'est un nul.
+- Elo : départ à 1000, K = 32. La force d'une équipe est la moyenne de ses joueurs, et chaque joueur reçoit la même variation.
+- Le format de set est enregistré avec la session mais ne limite pas la saisie (7-5, 9-7… restent possibles).
+
+## Pistes
+
+Comptes et amis (rattacher un ami à un joueur existant), export/import des données, score en direct, tournois Americano.
+
+## Crédits
+
+Polices [Barlow](https://github.com/jpt/barlow) (licence SIL Open Font). Lieux © contributeurs OpenStreetMap, via Photon.
