@@ -1,0 +1,189 @@
+import 'package:flutter/material.dart';
+
+import '../models.dart';
+import '../stats.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'players.dart';
+import 'session_form.dart';
+
+void openSessionForm(BuildContext context, AppStore store, [Session? s]) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => SessionFormScreen(store: store, existing: s),
+    ),
+  );
+}
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, required this.store, required this.onSeeAll});
+
+  final AppStore store;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = store.me!;
+    final matches = flattenMatches(store.sessions);
+    final st = computeStats(me.id, matches);
+    final elo = computeElo(matches);
+    final rank = elo.ranking.indexOf(me.id) + 1;
+    final delta = elo.lastDelta[me.id];
+    final form = st.results.length > 5
+        ? st.results.sublist(st.results.length - 5)
+        : st.results;
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'PADELSCORE',
+                      style: TextStyle(
+                        fontSize: 13,
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.w600,
+                        color: kAccent,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Num('Salut ${me.name}', size: 34),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Joueurs',
+                style: IconButton.styleFrom(
+                  backgroundColor: kCard2,
+                  fixedSize: const Size(44, 44),
+                ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PlayersScreen(store: store),
+                  ),
+                ),
+                icon: const Icon(Icons.group_outlined, color: kAccent),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          AppCard(
+            padding: 20,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Classement Elo du groupe',
+                  style: TextStyle(fontSize: 13, color: kMuted),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Num(
+                      '${(elo.ratings[me.id] ?? eloStart).round()}',
+                      size: 64,
+                    ),
+                    const SizedBox(width: 10),
+                    if (delta != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          '${delta >= 0 ? '+' : ''}${delta.round()}',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: delta >= 0 ? kAccent : kLoss,
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    if (rank > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: kAccent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${rank == 1 ? '1er' : '${rank}e'} sur ${elo.ratings.length}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: kBg,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                TallyTiles(st.total, background: kBg),
+                if (form.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Forme · derniers matchs',
+                          style: TextStyle(fontSize: 13, color: kMuted),
+                        ),
+                      ),
+                      FormPills(form),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: () => openSessionForm(context, store),
+            icon: const Icon(Icons.add),
+            label: const Text('Nouvelle session'),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              const Expanded(child: Num('Dernières sessions', size: 22)),
+              if (store.sessions.isNotEmpty)
+                TextButton(
+                  onPressed: onSeeAll,
+                  child: const Text(
+                    'Tout voir',
+                    style: TextStyle(color: kMuted),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (store.sessions.isEmpty)
+            const Text(
+              'Aucune session pour l\'instant. Saisis ta première session '
+              'pour voir tes stats.',
+              style: TextStyle(color: kMuted),
+            ),
+          for (final s in store.sessions.take(3)) ...[
+            SessionCard(
+              session: s,
+              store: store,
+              onTap: () => openSessionForm(context, store, s),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
+}
