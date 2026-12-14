@@ -145,7 +145,7 @@ class _ShellState extends State<_Shell> {
         ),
         1 => SessionsScreen(store: store, cloud: widget.cloud),
         2 => StatsScreen(store: store),
-        _ => RankingScreen(store: store),
+        _ => RankingScreen(store: store, cloud: widget.cloud),
       },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,

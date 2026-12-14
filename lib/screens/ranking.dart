@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../cloud.dart';
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
@@ -8,9 +9,12 @@ import '../widgets.dart';
 import 'league_form.dart';
 
 class RankingScreen extends StatefulWidget {
-  const RankingScreen({super.key, required this.store});
+  const RankingScreen({super.key, required this.store, this.cloud});
 
   final AppStore store;
+
+  /// Absent dans les tests : pas de niveau affiché.
+  final Cloud? cloud;
 
   @override
   State<RankingScreen> createState() => _RankingScreenState();
@@ -189,10 +193,21 @@ class _RankingScreenState extends State<RankingScreen> {
         children: [
           SizedBox(width: 28, child: Text('$rank', style: style)),
           Expanded(
-            child: Text.rich(
-              TextSpan(children: playerSpans(store, [id])),
-              style: style,
-              overflow: TextOverflow.ellipsis,
+            // Le nom se coupe avant la pastille de niveau, qui reste visible.
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(children: playerSpans(store, [id])),
+                    style: style,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (widget.cloud?.levelOf(id) case final level?) ...[
+                  const SizedBox(width: 6),
+                  LevelBadge(level),
+                ],
+              ],
             ),
           ),
           SizedBox(width: 44, child: Text('${t.matches}', style: style)),

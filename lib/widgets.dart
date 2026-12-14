@@ -569,3 +569,27 @@ bool toastError(BuildContext context, String? error) {
   if (error != null && context.mounted) showToast(context, error);
   return error == null;
 }
+
+/// Pastille « Niv. 4 » : niveau déclaré d'un joueur ayant un compte.
+class LevelBadge extends StatelessWidget {
+  const LevelBadge(this.level, {super.key});
+
+  final int level;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      border: Border.all(color: kLine),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      'Niv. $level',
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: kText,
+      ),
+    ),
+  );
+}

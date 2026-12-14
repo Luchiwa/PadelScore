@@ -173,3 +173,18 @@ class Outbox {
     _tombstones.addAll(dead.where((k) => !_dirty.contains(k)));
   }
 }
+
+/// Niveau déclaré d'un joueur : le mien pour « moi », celui de l'ami pour un
+/// joueur rattaché (rattachement accepté) ; sinon aucun.
+int? playerLevel(
+  String playerId, {
+  required String? meId,
+  required int? myLevel,
+  required List<Player> players,
+  required Map<String, int?> friendLevels,
+}) {
+  if (playerId == meId) return myLevel;
+  final p = players.where((p) => p.id == playerId).firstOrNull;
+  if (p?.linkStatus != 'accepted' || p?.linkedUserId == null) return null;
+  return friendLevels[p!.linkedUserId];
+}

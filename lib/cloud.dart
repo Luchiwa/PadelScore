@@ -17,10 +17,13 @@ const _supabaseKey = 'sb_publishable_eDt5f9h_-O4pTFheebaSLA_jWn7KZO6';
 const _authRedirect = 'padelscore://login-callback';
 
 class Friend {
-  const Friend(this.id, this.name);
+  const Friend(this.id, this.name, [this.level]);
 
   final String id;
   final String name;
+
+  /// Niveau déclaré (grille 1 à 10), null s'il n'en a pas indiqué.
+  final int? level;
 }
 
 /// Un ami m'a rattaché à l'un de ses joueurs.
@@ -76,6 +79,9 @@ class Cloud extends ChangeNotifier {
 
   List<Friend> friends = [];
   List<IncomingLink> incoming = [];
+
+  /// Mon niveau déclaré (grille 1 à 10), null s'il n'est pas indiqué.
+  int? myLevel;
   bool syncing = false;
   DateTime? lastSync;
   String? error;
@@ -93,6 +99,15 @@ class Cloud extends ChangeNotifier {
 
   String friendName(String? id) =>
       friends.where((f) => f.id == id).firstOrNull?.name ?? '?';
+
+  /// Niveau d'un de mes joueurs : le mien, ou celui de l'ami rattaché.
+  int? levelOf(String playerId) => playerLevel(
+    playerId,
+    meId: store.meId,
+    myLevel: myLevel,
+    players: store.players,
+    friendLevels: {for (final f in friends) f.id: f.level},
+  );
 
   @override
   void dispose() {
@@ -185,6 +200,7 @@ class Cloud extends ChangeNotifier {
     _switchAccepted = false;
     friends = [];
     incoming = [];
+    myLevel = null;
     lastSync = null;
     error = null;
     store.signedIn = false;
@@ -259,6 +275,7 @@ class Cloud extends ChangeNotifier {
     // ces données ne concernent plus le téléphone.
     if (_closing || user?.id != uid) throw StateError('compte changé');
     final profile = results[0] as Map<String, dynamic>;
+    myLevel = profile['level'] as int?;
 
     // Compte lu : on peut appliquer le changement de compte. Avant, un échec
     // (hors ligne) laisserait le téléphone à moitié converti.
@@ -452,7 +469,11 @@ class Cloud extends ChangeNotifier {
     };
     friends = [
       for (final id in friendIds)
-        Friend(id, profiles[id]?['display_name'] as String? ?? '?'),
+        Friend(
+          id,
+          profiles[id]?['display_name'] as String? ?? '?',
+          profiles[id]?['level'] as int?,
+        ),
     ]..sort((a, b) => a.name.compareTo(b.name));
 
     final links = await _db.from('players').select().eq('linked_user_id', uid);
@@ -595,6 +616,21 @@ class Cloud extends ChangeNotifier {
         'session_id': s.id.substring(cut + 1),
       }),
     );
+  }
+
+  /// Enregistre mon niveau sur le compte (null : aucun). Demande d'être en
+  /// ligne : en cas d'échec, rien ne change.
+  Future<String?> setLevel(int? level) async {
+    final uid = user!.id;
+    final err = await _call(
+      () => _db.from('profiles').update({'level': level}).eq('id', uid),
+    );
+    // Déconnecté ou changé de compte entre-temps : ce niveau n'est plus le mien.
+    if (err == null && user?.id == uid) {
+      myLevel = level;
+      notifyListeners();
+    }
+    return err;
   }
 
   Future<String?> removeFriend(String friendId) {

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../cloud.dart';
+import '../levels.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'account_switch.dart';
 import 'invite.dart';
+import 'level_picker.dart';
 import 'link_player.dart';
 import 'link_request.dart';
 import 'login.dart';
@@ -158,6 +160,68 @@ class _Profile extends StatelessWidget {
     }
   }
 
+  Future<void> _pickLevel(BuildContext context) async {
+    final picked = await Navigator.push<({int? level})>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LevelPickerScreen(initial: cloud.myLevel),
+      ),
+    );
+    if (picked == null || picked.level == cloud.myLevel) return;
+    final error = await cloud.setLevel(picked.level);
+    if (context.mounted) toastError(context, error);
+  }
+
+  Widget _levelRow(BuildContext context) {
+    final level = cloud.myLevel;
+    return InkWell(
+      onTap: () => _pickLevel(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: kCard2,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Num(level == null ? '–' : '$level', color: kAccent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Label('Mon niveau'),
+                  Text(
+                    level == null
+                        ? 'Pas indiqué'
+                        : '${levelCategory(level)!.name} · grille 1 à 10',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              level == null ? 'Indiquer' : 'Modifier',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: kAccent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _push(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
@@ -176,7 +240,21 @@ class _Profile extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
-      title: Text(f.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              f.name,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (f.level != null) ...[
+            const SizedBox(width: 6),
+            LevelBadge(f.level!),
+          ],
+        ],
+      ),
       subtitle: Text(
         player == null
             ? 'Pas encore rattaché à un joueur'
@@ -252,6 +330,8 @@ class _Profile extends StatelessWidget {
                   cloud.user?.email ?? '',
                   style: const TextStyle(fontSize: 13, color: kMuted),
                 ),
+                const Divider(color: kLine, height: 24),
+                _levelRow(context),
                 const Divider(color: kLine, height: 24),
                 Row(
                   children: [
