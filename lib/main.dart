@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'cloud.dart';
+import 'screens/account_switch.dart';
 import 'screens/home.dart';
 import 'screens/ranking.dart';
 import 'screens/sessions.dart';
@@ -36,7 +37,18 @@ class PadelApp extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     home: ListenableBuilder(
       listenable: Listenable.merge([store, cloud]),
-      builder: (context, _) => store.me == null
+      builder: (context, _) => cloud.switchPending != null
+          ? Scaffold(
+              body: SafeArea(
+                child: AccountSwitchPrompt(
+                  pending: cloud.switchPending!,
+                  email: cloud.user?.email,
+                  onKeep: cloud.cancelSwitch,
+                  onSwitch: cloud.acceptSwitch,
+                ),
+              ),
+            )
+          : store.me == null
           ? _Welcome(store: store)
           : _Shell(store: store, cloud: cloud),
     ),

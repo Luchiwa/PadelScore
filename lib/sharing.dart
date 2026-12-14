@@ -116,6 +116,11 @@ AccountChange accountChange(String? syncedUserId, String userId) =>
     ? AccountChange.guest
     : (syncedUserId == userId ? AccountChange.same : AccountChange.other);
 
+/// Vrai s'il faut l'accord de l'utilisateur avant de remplacer les données
+/// d'un autre compte qui contiennent [pending] modifications non envoyées.
+bool needsSwitchConfirmation(AccountChange change, int pending) =>
+    change == AccountChange.other && pending > 0;
+
 /// Remplace le joueur [oldId] par [newId] dans les sessions et les ligues.
 /// Renvoie les clés de synchronisation ('s:id', 'l:id') modifiées.
 Set<String> replacePlayer(

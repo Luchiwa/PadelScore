@@ -10,6 +10,7 @@ import '../stats.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account_switch.dart';
 
 void _toast(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -32,7 +33,14 @@ class AccountScreen extends StatelessWidget {
     listenable: Listenable.merge([store, cloud]),
     builder: (context, _) => Scaffold(
       appBar: AppBar(title: Text(cloud.user == null ? 'Compte' : 'Profil')),
-      body: cloud.user == null
+      body: cloud.switchPending != null
+          ? AccountSwitchPrompt(
+              pending: cloud.switchPending!,
+              email: cloud.user?.email,
+              onKeep: cloud.cancelSwitch,
+              onSwitch: cloud.acceptSwitch,
+            )
+          : cloud.user == null
           ? _Login(store: store, cloud: cloud)
           : _Profile(store: store, cloud: cloud),
     ),

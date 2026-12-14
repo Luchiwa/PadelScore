@@ -80,6 +80,12 @@ class Cloud extends ChangeNotifier {
   DateTime? lastSync;
   String? error;
 
+  /// Connexion avec un autre compte alors que le téléphone garde des
+  /// modifications non envoyées de l'ancien : leur nombre, en attendant
+  /// l'accord de l'utilisateur ([acceptSwitch] ou [cancelSwitch]).
+  int? switchPending;
+  bool _switchAccepted = false;
+
   SupabaseClient get _db => Supabase.instance.client;
   GoTrueClient get _auth => _db.auth;
 
@@ -125,6 +131,26 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// L'utilisateur accepte de perdre les modifications de l'ancien compte.
+  Future<void> acceptSwitch() {
+    _switchAccepted = true;
+    switchPending = null;
+    notifyListeners();
+    return sync();
+  }
+
+  /// L'utilisateur garde les données de l'ancien compte : on se déconnecte
+  /// du nouveau sans rien effacer, pour qu'il puisse revenir à l'ancien.
+  Future<void> cancelSwitch() async {
+    switchPending = null;
+    notifyListeners();
+    try {
+      await _auth.signOut();
+    } catch (e) {
+      debugPrint('Déconnexion : $e');
+    }
+  }
+
   /// Supprime définitivement le compte et ses données, puis vide le
   /// téléphone. Renvoie null si tout va bien, sinon un message à afficher.
   Future<String?> deleteAccount() async {
@@ -155,6 +181,8 @@ class Cloud extends ChangeNotifier {
   /// restent, pour ne rien perdre de ce qui n'a pas encore été envoyé.
   void _forget() {
     _debounce?.cancel();
+    switchPending = null;
+    _switchAccepted = false;
     friends = [];
     incoming = [];
     lastSync = null;
@@ -172,6 +200,7 @@ class Cloud extends ChangeNotifier {
   /// Envoie les modifications locales peu après qu'elles ont eu lieu.
   void _onStoreChanged() {
     if (user == null || syncing || _committing || _closing) return;
+    if (switchPending != null) return; // en attente de l'utilisateur
     if (store.dirty.isEmpty && store.tombstones.isEmpty) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(seconds: 2), sync);
@@ -200,8 +229,7 @@ class Cloud extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      await _syncOwn(uid);
-      await _syncFriends(uid);
+      if (await _syncOwn(uid)) await _syncFriends(uid);
       lastSync = DateTime.now();
     } catch (e) {
       error = e is PostgrestException ? e.message : '$e';
@@ -219,7 +247,8 @@ class Cloud extends ChangeNotifier {
   }
 
   /// Mes joueurs, sessions et ligues : fusion avec le compte, puis envoi.
-  Future<void> _syncOwn(String uid) async {
+  /// Renvoie faux si la synchro attend l'accord de l'utilisateur.
+  Future<bool> _syncOwn(String uid) async {
     final results = await Future.wait<dynamic>([
       _db.from('profiles').select().eq('id', uid).single(),
       _db.from('players').select().eq('owner_id', uid),
@@ -234,6 +263,13 @@ class Cloud extends ChangeNotifier {
     // Compte lu : on peut appliquer le changement de compte. Avant, un échec
     // (hors ligne) laisserait le téléphone à moitié converti.
     final change = accountChange(store.syncUserId, uid);
+    final pending = store.dirty.length + store.tombstones.length;
+    if (needsSwitchConfirmation(change, pending) && !_switchAccepted) {
+      switchPending = pending;
+      return false;
+    }
+    _switchAccepted = false;
+    switchPending = null;
     switch (change) {
       case AccountChange.guest:
         // Tout ce qui est sur le téléphone part sur le compte.
@@ -339,6 +375,7 @@ class Cloud extends ChangeNotifier {
           .update({'display_name': name, 'me_player_id': store.meId})
           .eq('id', uid);
     }
+    return true;
   }
 
   /// Envoie les éléments [pushed] et supprime ceux de [dead] sur le compte.
