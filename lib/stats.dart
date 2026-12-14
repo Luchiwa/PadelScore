@@ -726,3 +726,130 @@ List<Badge> computeBadges(
       ),
   ];
 }
+
+/// Une affiche : la paire du joueur contre une paire adverse, toujours les
+/// mêmes. Avec un autre partenaire, c'est une autre rivalité.
+class Rivalry {
+  Rivalry(this.mine, this.theirs);
+
+  /// Mon équipe (moi compris) et l'équipe adverse, identifiants triés.
+  final List<String> mine;
+  final List<String> theirs;
+
+  final tally = Tally();
+
+  /// Matchs de la rivalité, du plus récent au plus ancien.
+  final matches = <DatedMatch>[];
+
+  /// Points Elo gagnés (ou perdus, négatif) dans ces matchs.
+  double elo = 0;
+
+  /// Série en cours : positive = victoires, négative = défaites.
+  int streak = 0;
+
+  List<String> partners(String playerId) =>
+      mine.where((p) => p != playerId).toList();
+
+  /// Jeux gagnés moins jeux perdus dans [dm], de mon côté.
+  int margin(DatedMatch dm) {
+    final onA = mine.contains(dm.match.teamA.first);
+    final m = dm.match;
+    return onA ? m.gamesA - m.gamesB : m.gamesB - m.gamesA;
+  }
+
+  int _result(DatedMatch dm) {
+    final onA = mine.contains(dm.match.teamA.first);
+    return onA ? dm.match.result : -dm.match.result;
+  }
+
+  /// Défaite la plus serrée (en jeux), la plus récente à égalité.
+  DatedMatch? get closestLoss => _extreme(-1, (a, b) => a > b);
+
+  /// Victoire la plus large, la plus récente à égalité.
+  DatedMatch? get biggestWin => _extreme(1, (a, b) => a > b);
+
+  DatedMatch? _extreme(int result, bool Function(int, int) better) {
+    DatedMatch? best;
+    for (final dm in matches) {
+      if (_result(dm) != result) continue;
+      if (best == null || better(margin(dm), margin(best))) best = dm;
+    }
+    return best;
+  }
+}
+
+/// Rivalités de [playerId], de la plus jouée à la moins jouée (la plus
+/// récente d'abord à égalité). [elo] doit venir des mêmes sessions.
+List<Rivalry> computeRivalries(
+  String playerId,
+  List<DatedMatch> matches,
+  EloResult elo,
+) {
+  final deltaOf = Map<PadelMatch, double>.identity();
+  for (final d in elo.details[playerId] ?? const <EloDetail>[]) {
+    deltaOf[d.match.match] = d.delta;
+  }
+  final byKey = <String, Rivalry>{};
+  for (final dm in matches) {
+    final m = dm.match;
+    final onA = m.teamA.contains(playerId);
+    if (!onA && !m.teamB.contains(playerId)) continue;
+    final theirs = onA ? m.teamB : m.teamA;
+    if (theirs.isEmpty) continue;
+    final mine = onA ? m.teamA : m.teamB;
+    final key = '${_teamKey(mine)} / ${_teamKey(theirs)}';
+    final r = byKey.putIfAbsent(
+      key,
+      () => Rivalry([...mine]..sort(), [...theirs]..sort()),
+    );
+    r.tally.add(m, onA);
+    r.matches.insert(0, dm);
+    r.elo += deltaOf[m] ?? 0;
+    final res = onA ? m.result : -m.result;
+    r.streak = res == 0
+        ? 0
+        : res > 0
+        ? (r.streak > 0 ? r.streak + 1 : 1)
+        : (r.streak < 0 ? r.streak - 1 : -1);
+  }
+  return byKey.values.toList()..sort((a, b) {
+    final n = b.tally.matches.compareTo(a.tally.matches);
+    return n != 0 ? n : b.matches.first.date.compareTo(a.matches.first.date);
+  });
+}
+
+/// Rivalités jouées au moins ce nombre de fois pour les cartes de Stats.
+const rivalryMinMatches = 3;
+
+/// Les cartes de Stats : pire bilan (plus de défaites que de victoires),
+/// meilleur bilan (l'inverse) et duel le plus serré parmi les autres. Les
+/// nuls ne comptent ni pour ni contre.
+({Rivalry? nemesis, Rivalry? favorite, Rivalry? closest}) rivalryHighlights(
+  List<Rivalry> rivalries,
+) {
+  final ok = rivalries
+      .where((r) => r.tally.matches >= rivalryMinMatches)
+      .toList();
+  int balance(Rivalry r) => r.tally.matchesWon - r.tally.matchesLost;
+  // Bilan rapporté au nombre de matchs, puis part des jeux.
+  int byPct(Rivalry a, Rivalry b) {
+    final c = (balance(a) / a.tally.matches).compareTo(
+      balance(b) / b.tally.matches,
+    );
+    return c != 0 ? c : a.tally.gamePct!.compareTo(b.tally.gamePct!);
+  }
+
+  final losing = ok.where((r) => balance(r) < 0).toList()..sort(byPct);
+  final winning = ok.where((r) => balance(r) > 0).toList()..sort(byPct);
+  final nemesis = losing.firstOrNull;
+  final favorite = winning.lastOrNull;
+  double gap(Rivalry r) => (r.tally.gamePct! - 0.5).abs();
+  final rest = ok.where((r) => r != nemesis && r != favorite).toList()
+    ..sort((a, b) {
+      final c = (a.tally.matchesWon - a.tally.matchesLost).abs().compareTo(
+        (b.tally.matchesWon - b.tally.matchesLost).abs(),
+      );
+      return c != 0 ? c : gap(a).compareTo(gap(b));
+    });
+  return (nemesis: nemesis, favorite: favorite, closest: rest.firstOrNull);
+}

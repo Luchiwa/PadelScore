@@ -5,6 +5,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'badge_sheet.dart';
+import 'rivalry.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key, required this.store});
@@ -43,9 +44,8 @@ class _StatsScreenState extends State<StatsScreen> {
       scoped(flattenMatches(store.sessions, from: _from)),
     );
     // L'Elo se calcule toujours sur tout l'historique (de la ligue choisie).
-    final eloHistory =
-        computeElo(scoped(flattenMatches(store.sessions))).history[playerId] ??
-        const <double>[];
+    final elo = computeElo(scoped(flattenMatches(store.sessions)));
+    final eloHistory = elo.history[playerId] ?? const <double>[];
 
     List<MapEntry<String, Tally>> sorted(Map<String, Tally> m) =>
         m.entries.toList()
@@ -176,6 +176,15 @@ class _StatsScreenState extends State<StatsScreen> {
               ),
             ],
             const SizedBox(height: 16),
+            RivalrySection(
+              store: store,
+              playerId: playerId,
+              rivalries: computeRivalries(
+                playerId,
+                scoped(flattenMatches(store.sessions, from: _from)),
+                elo,
+              ),
+            ),
             _TallyList(
               title: 'Avec mes partenaires',
               entries: partners,
