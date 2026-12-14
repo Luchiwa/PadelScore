@@ -9,11 +9,16 @@ import 'models.dart';
 /// Données de l'appli, stockées dans un fichier JSON local. Le téléphone
 /// reste la référence ; le compte (facultatif) en garde une copie.
 class AppStore extends ChangeNotifier {
+  /// [file] : fichier de données, pour les tests. Par défaut
+  /// `padelscore.json` dans le dossier de l'appli.
+  AppStore({this._file});
+
   List<Player> players = [];
   List<Session> ownSessions = [];
   List<League> leagues = [];
   String? meId;
   File? _file;
+  Future<void> _writing = Future.value();
 
   /// Sessions saisies par des amis qui m'ont rattaché à l'un de leurs
   /// joueurs, et joueurs de ces amis qui n'existent pas chez moi.
@@ -60,22 +65,51 @@ class AppStore extends ChangeNotifier {
 
   bool isPlayerUsed(String id) => _all.any((s) => s.playerIds.contains(id));
 
+  /// Charge les données. Si le fichier est illisible, on le met de côté
+  /// (jamais écrasé) et on repart de la copie de l'enregistrement précédent.
   Future<void> load() async {
-    final dir = await getApplicationDocumentsDirectory();
-    _file = File('${dir.path}/padelscore.json');
-    if (!await _file!.exists()) return;
-    final j = jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
+    _file ??= File(
+      '${(await getApplicationDocumentsDirectory()).path}/padelscore.json',
+    );
+    final file = _file!;
+    final backup = File('${file.path}.bak');
+    if (await file.exists()) {
+      try {
+        _apply(await file.readAsString());
+        return;
+      } catch (e) {
+        debugPrint('Données illisibles, fichier mis de côté : $e');
+        await file.rename(
+          '${file.path}.illisible-${DateTime.now().millisecondsSinceEpoch}',
+        );
+      }
+    }
+    if (await backup.exists()) {
+      try {
+        _apply(await backup.readAsString());
+      } catch (e) {
+        debugPrint('Copie de secours illisible : $e');
+      }
+    }
+  }
+
+  void _apply(String source) {
+    final j = jsonDecode(source) as Map<String, dynamic>;
     List<T> list<T>(String key, T Function(Map<String, dynamic>) fromJson) => [
       for (final x in j[key] as List? ?? const [])
         fromJson(x as Map<String, dynamic>),
     ];
-    players = list('players', Player.fromJson);
-    ownSessions = list('sessions', Session.fromJson);
-    leagues = list('leagues', League.fromJson);
-    shared = list('shared', Session.fromJson);
-    foreignPlayers = {
-      for (final p in list('foreignPlayers', Player.fromJson)) p.id: p,
-    };
+    final players = list('players', Player.fromJson);
+    final ownSessions = list('sessions', Session.fromJson);
+    final leagues = list('leagues', League.fromJson);
+    final shared = list('shared', Session.fromJson);
+    final foreign = list('foreignPlayers', Player.fromJson);
+    // Rien n'est modifié tant que tout le fichier n'a pas été lu.
+    this.players = players;
+    this.ownSessions = ownSessions;
+    this.leagues = leagues;
+    this.shared = shared;
+    foreignPlayers = {for (final p in foreign) p.id: p};
     meId = j['meId'] as String?;
     syncUserId = j['syncUserId'] as String?;
     dirty = Set<String>.from(j['dirty'] as List? ?? const []);
@@ -89,22 +123,37 @@ class AppStore extends ChangeNotifier {
 
   /// Enregistre et prévient l'interface. Public pour la synchronisation,
   /// qui modifie les listes directement.
-  Future<void> commit() async {
+  ///
+  /// Les écritures se font l'une après l'autre, dans un fichier temporaire
+  /// renommé ensuite : une coupure en pleine écriture laisse toujours un
+  /// fichier complet (le nouveau, ou l'ancien en `.bak`).
+  Future<void> commit() {
     _sort();
     notifyListeners();
-    await _file?.writeAsString(
-      jsonEncode({
-        'meId': meId,
-        'players': [for (final p in players) p.toJson()],
-        'sessions': [for (final s in ownSessions) s.toJson()],
-        'leagues': [for (final l in leagues) l.toJson()],
-        'shared': [for (final s in shared) s.toJson()],
-        'foreignPlayers': [for (final p in foreignPlayers.values) p.toJson()],
-        'syncUserId': syncUserId,
-        'dirty': dirty.toList(),
-        'tombstones': tombstones.toList(),
-      }),
-    );
+    final file = _file;
+    if (file == null) return _writing;
+    final data = jsonEncode({
+      'meId': meId,
+      'players': [for (final p in players) p.toJson()],
+      'sessions': [for (final s in ownSessions) s.toJson()],
+      'leagues': [for (final l in leagues) l.toJson()],
+      'shared': [for (final s in shared) s.toJson()],
+      'foreignPlayers': [for (final p in foreignPlayers.values) p.toJson()],
+      'syncUserId': syncUserId,
+      'dirty': dirty.toList(),
+      'tombstones': tombstones.toList(),
+    });
+    // Un échec d'écriture précédent ne doit pas bloquer les suivantes.
+    return _writing = _writing
+        .catchError((_) {})
+        .then((_) => _write(file, data));
+  }
+
+  static Future<void> _write(File file, String data) async {
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(data, flush: true);
+    if (await file.exists()) await file.rename('${file.path}.bak');
+    await tmp.rename(file.path);
   }
 
   void _touch(String key) {
