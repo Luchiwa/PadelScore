@@ -29,6 +29,10 @@ class AppStore extends ChangeNotifier {
   /// Reste renseigné après une déconnexion non voulue.
   String? syncUserId;
 
+  /// Mon niveau déclaré sur ce compte (grille 1 à 10), gardé ici pour
+  /// l'afficher avant la synchro et hors ligne. Null : pas indiqué.
+  int? myLevel;
+
   /// Un compte est connecté en ce moment (non enregistré).
   bool signedIn = false;
 
@@ -112,6 +116,7 @@ class AppStore extends ChangeNotifier {
     foreignPlayers = {for (final p in foreign) p.id: p};
     meId = j['meId'] as String?;
     syncUserId = j['syncUserId'] as String?;
+    myLevel = j['myLevel'] as int?;
     dirty = Set<String>.from(j['dirty'] as List? ?? const []);
     tombstones = Set<String>.from(j['tombstones'] as List? ?? const []);
     _sort();
@@ -140,6 +145,7 @@ class AppStore extends ChangeNotifier {
       'shared': [for (final s in shared) s.toJson()],
       'foreignPlayers': [for (final p in foreignPlayers.values) p.toJson()],
       'syncUserId': syncUserId,
+      'myLevel': myLevel,
       'dirty': dirty.toList(),
       'tombstones': tombstones.toList(),
     });
@@ -165,6 +171,7 @@ class AppStore extends ChangeNotifier {
     foreignPlayers = {};
     meId = null;
     syncUserId = null;
+    myLevel = null;
     signedIn = false;
     dirty = {};
     tombstones = {};

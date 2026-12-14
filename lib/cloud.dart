@@ -80,8 +80,6 @@ class Cloud extends ChangeNotifier {
   List<Friend> friends = [];
   List<IncomingLink> incoming = [];
 
-  /// Mon niveau déclaré (grille 1 à 10), null s'il n'est pas indiqué.
-  int? myLevel;
   bool syncing = false;
   DateTime? lastSync;
   String? error;
@@ -104,7 +102,8 @@ class Cloud extends ChangeNotifier {
   int? levelOf(String playerId) => playerLevel(
     playerId,
     meId: store.meId,
-    myLevel: myLevel,
+    // Sans compte connecté, l'appli reste celle d'avant : pas de niveau.
+    myLevel: store.signedIn ? store.myLevel : null,
     players: store.players,
     friendLevels: {for (final f in friends) f.id: f.level},
   );
@@ -200,7 +199,6 @@ class Cloud extends ChangeNotifier {
     _switchAccepted = false;
     friends = [];
     incoming = [];
-    myLevel = null;
     lastSync = null;
     error = null;
     store.signedIn = false;
@@ -275,7 +273,6 @@ class Cloud extends ChangeNotifier {
     // ces données ne concernent plus le téléphone.
     if (_closing || user?.id != uid) throw StateError('compte changé');
     final profile = results[0] as Map<String, dynamic>;
-    myLevel = profile['level'] as int?;
 
     // Compte lu : on peut appliquer le changement de compte. Avant, un échec
     // (hors ligne) laisserait le téléphone à moitié converti.
@@ -309,6 +306,9 @@ class Cloud extends ChangeNotifier {
         break;
     }
     store.syncUserId = uid;
+    // Lu seulement une fois le changement de compte accepté : le niveau suit
+    // les données du compte auquel elles appartiennent.
+    store.myLevel = profile['level'] as int?;
     final remotePlayers = {
       for (final r in results[1] as List) r['id'] as String: _player(r),
     };
@@ -627,8 +627,8 @@ class Cloud extends ChangeNotifier {
     );
     // Déconnecté ou changé de compte entre-temps : ce niveau n'est plus le mien.
     if (err == null && user?.id == uid) {
-      myLevel = level;
-      notifyListeners();
+      store.myLevel = level;
+      store.commit();
     }
     return err;
   }

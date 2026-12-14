@@ -41,10 +41,12 @@ void main() {
     final me = store.addPlayer('Tom');
     store.saveSession(session('s1', me.id));
     store.saveLeague(League(id: 'l1', name: 'Amis', playerIds: [me.id]));
+    store.myLevel = 4;
     await store.commit();
 
     final back = await reload();
     expect(back.meId, me.id);
+    expect(back.myLevel, 4);
     expect(back.players.single.name, 'Tom');
     final s = back.ownSessions.single;
     expect(s.date, DateTime(2026, 12, 1, 18, 30));
@@ -130,12 +132,14 @@ void main() {
     await store.commit();
     store.addPlayer('Karim'); // crée le .bak
     store.syncUserId = 'u1';
+    store.myLevel = 6;
     await store.commit();
 
     await store.clear();
     final back = await reload();
     expect(back.players, isEmpty);
     expect(back.syncUserId, isNull);
+    expect(back.myLevel, isNull);
     expect(File('${file.path}.bak').existsSync(), isFalse);
     expect(dir.listSync().map((f) => f.uri.pathSegments.last), [
       'padelscore.json',

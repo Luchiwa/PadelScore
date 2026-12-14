@@ -164,16 +164,16 @@ class _Profile extends StatelessWidget {
     final picked = await Navigator.push<({int? level})>(
       context,
       MaterialPageRoute(
-        builder: (_) => LevelPickerScreen(initial: cloud.myLevel),
+        builder: (_) => LevelPickerScreen(initial: store.myLevel),
       ),
     );
-    if (picked == null || picked.level == cloud.myLevel) return;
+    if (picked == null || picked.level == store.myLevel) return;
     final error = await cloud.setLevel(picked.level);
     if (context.mounted) toastError(context, error);
   }
 
   Widget _levelRow(BuildContext context) {
-    final level = cloud.myLevel;
+    final level = store.myLevel;
     return InkWell(
       onTap: () => _pickLevel(context),
       child: Padding(
