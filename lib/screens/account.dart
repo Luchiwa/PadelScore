@@ -63,7 +63,8 @@ class _LoginState extends State<_Login> {
     try {
       await action();
     } catch (e) {
-      if (mounted) _toast(context, 'Connexion impossible : $e');
+      debugPrint('Connexion impossible : $e');
+      if (mounted) _toast(context, 'Connexion impossible. Réessaie plus tard.');
     }
   }
 
@@ -253,6 +254,71 @@ class _Profile extends StatelessWidget {
     await cloud.signOut();
   }
 
+  Future<bool> _confirmRemove(
+    BuildContext context,
+    Friend f,
+    Player? player,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: kCard,
+          title: Text('Retirer ${f.name} de tes amis ?'),
+          content: Text(
+            player == null
+                ? 'Vous ne serez plus amis. Il faudra un nouveau code pour '
+                      'vous retrouver.'
+                : 'Vous ne serez plus amis et ${f.name} sera détaché de ton '
+                      'joueur « ${player.name} » : tes sessions ne compteront '
+                      'plus dans ses stats.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Annuler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Retirer', style: TextStyle(color: kLoss)),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('Supprimer ton compte ?'),
+        content: const Text(
+          'Tes sessions, joueurs, ligues et amis sont effacés du compte et '
+          'de ce téléphone. Tes amis gardent les sessions qu\'ils ont '
+          'saisies. C\'est définitif.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Supprimer définitivement',
+              style: TextStyle(color: kLoss),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final navigator = Navigator.of(context);
+    final error = await cloud.deleteAccount();
+    if (!context.mounted) return;
+    if (_ok(context, error)) navigator.popUntil((route) => route.isFirst);
+  }
+
   void _push(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
@@ -298,6 +364,13 @@ class _Profile extends StatelessWidget {
           PopupMenuButton<String>(
             color: kCard2,
             onSelected: (action) async {
+              // Retirer un ami détache aussi ses joueurs : il perd d'un coup
+              // les sessions partagées, d'où la confirmation.
+              if (action == 'remove' &&
+                  !await _confirmRemove(context, f, player)) {
+                return;
+              }
+              if (!context.mounted) return;
               final error = action == 'unlink'
                   ? await cloud.unlink(player!.id)
                   : await cloud.removeFriend(f.id);
@@ -445,6 +518,13 @@ class _Profile extends StatelessWidget {
             child: const Text(
               'Se déconnecter',
               style: TextStyle(color: kMuted),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _deleteAccount(context),
+            child: const Text(
+              'Supprimer mon compte',
+              style: TextStyle(color: kLoss),
             ),
           ),
         ],

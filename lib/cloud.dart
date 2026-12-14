@@ -120,6 +120,26 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Supprime définitivement le compte et ses données, puis vide le
+  /// téléphone. Renvoie null si tout va bien, sinon un message à afficher.
+  Future<String?> deleteAccount() async {
+    _debounce?.cancel();
+    await _running; // une synchro en cours ne doit pas renvoyer les données
+    try {
+      await _db.rpc('delete_account');
+    } catch (e) {
+      debugPrint('Suppression du compte impossible : $e');
+      return 'Suppression impossible. Vérifie ta connexion et réessaie.';
+    }
+    await store.clear();
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      // Le compte n'existe plus : seule la session locale reste à effacer.
+    }
+    return null;
+  }
+
   /// Fin de session (voulue ou non, par exemple session expirée) : on oublie
   /// ce qui vient des amis. Les données du compte et le compte associé
   /// restent, pour ne rien perdre de ce qui n'a pas encore été envoyé.
@@ -536,7 +556,9 @@ class Cloud extends ChangeNotifier {
     try {
       await action();
     } on PostgrestException catch (e) {
-      return errors[e.message] ?? 'Erreur : ${e.message}';
+      debugPrint('Erreur du compte : ${e.message}');
+      return errors[e.message] ??
+          'Une erreur est survenue. Réessaie plus tard.';
     } catch (e) {
       return 'Connexion impossible. Réessaie plus tard.';
     }
