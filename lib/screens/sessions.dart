@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../cloud.dart';
-import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -25,53 +24,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
   int _filter = 0;
 
   AppStore get store => widget.store;
-
-  /// Une session saisie par un ami ne se modifie pas : on peut seulement la
-  /// sortir de ses stats.
-  void _openShared(Session s) => showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: kCard,
-    builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Num('Saisie par ${s.sharedBy}', size: 22),
-            const SizedBox(height: 8),
-            Text(
-              'Un score est faux ? Seul ${s.sharedBy} peut le corriger. Tu '
-              'peux en revanche sortir cette session de tes stats.',
-              style: const TextStyle(fontSize: 14, color: kMuted),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                foregroundColor: kLoss,
-                side: const BorderSide(color: kLoss),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: widget.cloud?.user == null
-                  ? null
-                  : () async {
-                      Navigator.pop(sheet);
-                      final error = await widget.cloud!.excludeShared(s);
-                      if (error != null && mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(error)));
-                      }
-                    },
-              child: const Text('Retirer de mes stats'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -135,9 +87,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
             SessionCard(
               session: s,
               store: store,
-              onTap: () => s.sharedBy == null
-                  ? openSessionForm(context, store, s)
-                  : _openShared(s),
+              onTap: () => openSession(context, store, widget.cloud, s),
             ),
             const SizedBox(height: 12),
           ],

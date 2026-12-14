@@ -156,7 +156,12 @@ class AppStore extends ChangeNotifier {
     _drop('l:$id');
   }
 
+  /// Une session saisie par un ami ([Session.sharedBy]) n'est jamais
+  /// enregistrée comme l'une des miennes : elle serait comptée deux fois.
   void saveSession(Session s) {
+    if (s.sharedBy != null) {
+      throw ArgumentError('Session d\'un ami : lecture seule');
+    }
     ownSessions.removeWhere((x) => x.id == s.id);
     ownSessions.add(s);
     _touch('s:${s.id}');

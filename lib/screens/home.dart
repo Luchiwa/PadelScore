@@ -19,6 +19,67 @@ void openSessionForm(BuildContext context, AppStore store, [Session? s]) {
   );
 }
 
+/// Ouvre une session : le formulaire pour les miennes, une feuille en
+/// lecture seule pour celles saisies par un ami. [cloud] null : pas de
+/// retrait possible (tests).
+void openSession(
+  BuildContext context,
+  AppStore store,
+  Cloud? cloud,
+  Session s,
+) => s.sharedBy == null
+    ? openSessionForm(context, store, s)
+    : _openShared(context, cloud, s);
+
+/// Une session saisie par un ami ne se modifie pas : on peut seulement la
+/// sortir de ses stats.
+void _openShared(BuildContext context, Cloud? cloud, Session s) {
+  final messenger = ScaffoldMessenger.of(context);
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: kCard,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Num('Saisie par ${s.sharedBy}', size: 22),
+            const SizedBox(height: 8),
+            Text(
+              'Un score est faux ? Seul ${s.sharedBy} peut le corriger. Tu '
+              'peux en revanche sortir cette session de tes stats.',
+              style: const TextStyle(fontSize: 14, color: kMuted),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                foregroundColor: kLoss,
+                side: const BorderSide(color: kLoss),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: cloud?.user == null
+                  ? null
+                  : () async {
+                      Navigator.pop(sheet);
+                      final error = await cloud!.excludeShared(s);
+                      if (error != null) {
+                        messenger.showSnackBar(SnackBar(content: Text(error)));
+                      }
+                    },
+              child: const Text('Retirer de mes stats'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -216,7 +277,7 @@ class HomeScreen extends StatelessWidget {
             SessionCard(
               session: s,
               store: store,
-              onTap: () => openSessionForm(context, store, s),
+              onTap: () => openSession(context, store, cloud, s),
             ),
             const SizedBox(height: 12),
           ],
