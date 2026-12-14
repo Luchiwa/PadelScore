@@ -560,3 +560,12 @@ List<InlineSpan> playerSpans(
     TextSpan(text: store.nameOf(ids[i])),
   ],
 ];
+
+void showToast(BuildContext context, String msg) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+/// Affiche l'erreur éventuelle d'une action sur le compte. Vrai si tout va bien.
+bool toastError(BuildContext context, String? error) {
+  if (error != null && context.mounted) showToast(context, error);
+  return error == null;
+}
