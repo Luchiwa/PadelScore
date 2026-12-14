@@ -99,7 +99,7 @@ void main() {
     expect(st.hasBagel, isTrue);
   });
 
-  test('Elo : somme nulle, le vainqueur monte', () {
+  test('Elo : à forces égales, chacun gagne ou perd autant', () {
     final elo = computeElo([
       dated(
         match(['a', 'b'], ['c', 'd'], [
@@ -107,11 +107,11 @@ void main() {
         ]),
       ),
     ]);
-    expect(elo.ratings['a'], eloStart + 16);
-    expect(elo.ratings['b'], eloStart + 16);
-    expect(elo.ratings['c'], eloStart - 16);
+    expect(elo.ratings['a'], eloStart + 20);
+    expect(elo.ratings['b'], eloStart + 20);
+    expect(elo.ratings['c'], eloStart - 20);
     expect(elo.ranking.take(2).toSet(), {'a', 'b'});
-    expect(elo.history['a'], [eloStart, eloStart + 16]);
+    expect(elo.history['a'], [eloStart, eloStart + 20]);
   });
 
   test('filtre de période et paires', () {

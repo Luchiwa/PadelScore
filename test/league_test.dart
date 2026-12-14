@@ -83,7 +83,15 @@ void main() {
     // L'invitée n'a joué aucun match de la ligue.
     expect(find.text('Sarah'), findsNothing);
     // Elo de ligue (1 victoire) distinct du global (1 victoire, 1 défaite).
-    expect(find.textContaining('Ton Elo ici : 1016 · global : 1000'), findsOne);
+    expect(find.textContaining('Ton Elo ici : 1020 · global : 1003'), findsOne);
+    // La fiche « ? » détaille le dernier match de la ligue, pas du global.
+    await t.tap(find.byTooltip('Comment sont calculés les points ?'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Gagné 6-2 contre Hugo + Inès'), findsOne);
+    await t.ensureVisible(find.text('Compris'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Compris'));
+    await t.pumpAndSettle();
 
     await t.tap(find.text('Global'));
     await t.pump();

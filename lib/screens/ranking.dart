@@ -6,6 +6,7 @@ import '../stats.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'elo_help.dart';
 import 'league_form.dart';
 
 class RankingScreen extends StatefulWidget {
@@ -57,7 +58,21 @@ class _RankingScreenState extends State<RankingScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
         children: [
-          const Num('Classement', size: 34),
+          Row(
+            children: [
+              const Expanded(child: Num('Classement', size: 34)),
+              IconButton.outlined(
+                tooltip: 'Comment sont calculés les points ?',
+                color: kAccent,
+                style: IconButton.styleFrom(
+                  side: const BorderSide(color: kAccent, width: 1.5),
+                ),
+                onPressed: () =>
+                    showEloHelp(context, store, elo.lastDetail[store.meId]),
+                icon: const Icon(Icons.question_mark, size: 20),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           LeagueChips(
             store: store,
@@ -102,6 +117,14 @@ class _RankingScreenState extends State<RankingScreen> {
                 ],
               ),
             ),
+          if (ranking.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Le score, tes premiers matchs et les revanches comptent. '
+              'Touche ? pour le détail de ton dernier match.',
+              style: TextStyle(fontSize: 13, color: kMuted),
+            ),
+          ],
           if (bestPair != null) ...[
             const SizedBox(height: 16),
             AppCard(

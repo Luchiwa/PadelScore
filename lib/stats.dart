@@ -134,7 +134,50 @@ PlayerStats computeStats(String playerId, List<DatedMatch> matches) {
 }
 
 const eloStart = 1000.0;
-const _eloK = 32.0;
+
+/// Points en jeu pendant les [eloPlacementMatches] premiers matchs d'un
+/// joueur (placement), puis ensuite.
+const eloPlacementStake = 40.0;
+const eloStake = 20.0;
+const eloPlacementMatches = 5;
+
+/// Revanches : même duo contre même duo à moins de tant de jours.
+const eloRematchDays = 30;
+
+/// Détail du calcul d'un match pour un joueur, pour l'expliquer.
+class EloDetail {
+  const EloDetail({
+    required this.match,
+    required this.onA,
+    required this.chance,
+    required this.stake,
+    required this.score,
+    required this.rematch,
+  });
+
+  final DatedMatch match;
+  final bool onA;
+
+  /// Chances de gagner de son équipe avant le match (0 à 1).
+  final double chance;
+
+  /// Points en jeu : placement ou non.
+  final double stake;
+
+  /// Coefficient du score (0,5 au coude-à-coude, 1,5 écrasant).
+  final double score;
+
+  /// Coefficient de revanche (1, 0,75 ou 0,5).
+  final double rematch;
+
+  /// 1 gagné, 0 égalité, -1 perdu, du point de vue du joueur.
+  int get result => onA ? match.match.result : -match.match.result;
+
+  /// Variation avant les coefficients : points en jeu × (résultat − chances).
+  double get base => stake * ((result + 1) / 2 - chance);
+
+  double get delta => base * score * rematch;
+}
 
 class EloResult {
   final ratings = <String, double>{};
@@ -145,37 +188,83 @@ class EloResult {
   /// Variation du dernier match joué, par joueur.
   final lastDelta = <String, double>{};
 
+  /// Détail du dernier match joué, par joueur.
+  final lastDetail = <String, EloDetail>{};
+
   /// Identifiants classés du meilleur au moins bon.
   List<String> get ranking =>
       ratings.keys.toList()..sort((a, b) => ratings[b]!.compareTo(ratings[a]!));
 }
 
-/// Elo par équipe : la force d'une équipe est la moyenne de ses joueurs,
-/// et chaque joueur reçoit la même variation.
+/// Coefficient du score d'après la part de jeux du vainqueur : de 0,5
+/// (moitié des jeux ou moins, égalité) à 1,5 (tous les jeux).
+double eloScoreFactor(PadelMatch m) {
+  final total = m.gamesA + m.gamesB;
+  if (m.result == 0 || total == 0) return 0.5;
+  final share = (m.result > 0 ? m.gamesA : m.gamesB) / total;
+  return (2 * share - 0.5).clamp(0.5, 1.5);
+}
+
+/// Jours de calendrier entre deux dates (insensible aux heures et au
+/// changement d'heure).
+int _daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+/// Elo par équipe, inspiré des classements de jeux et de Playtomic :
+/// - chances d'une équipe d'après la moyenne de ses joueurs ;
+/// - points en jeu plus forts pendant le placement de chaque joueur ;
+/// - variation modulée par l'écart au score ;
+/// - revanches contre le même duo dans les 30 jours moins payées.
 EloResult computeElo(List<DatedMatch> matches) {
   final elo = EloResult();
+  final played = <String, int>{};
+  // Matchs récents par affiche (les deux duos, sans ordre ni côté).
+  final meetings = <String, List<DateTime>>{};
   double rating(String id) => elo.ratings[id] ?? eloStart;
   double avg(List<String> team) =>
       team.map(rating).reduce((a, b) => a + b) / team.length;
+  String duo(List<String> team) => ([...team]..sort()).join('+');
 
   for (final dm in matches) {
     final m = dm.match;
     if (m.teamA.isEmpty || m.teamB.isEmpty) continue;
-    final expectedA = 1 / (1 + pow(10, (avg(m.teamB) - avg(m.teamA)) / 400));
-    final scoreA = m.result > 0 ? 1.0 : (m.result < 0 ? 0.0 : 0.5);
-    final delta = _eloK * (scoreA - expectedA);
-    void apply(String id, double d) {
-      final r = rating(id) + d;
+    final chanceA = 1 / (1 + pow(10, (avg(m.teamB) - avg(m.teamA)) / 400));
+    final score = eloScoreFactor(m);
+    final key = ([duo(m.teamA), duo(m.teamB)]..sort()).join(' vs ');
+    final recent = (meetings[key] ?? [])
+        .where((d) => _daysBetween(d, dm.date) < eloRematchDays)
+        .toList();
+    final rematch = switch (recent.length) {
+      0 => 1.0,
+      1 => 0.75,
+      _ => 0.5,
+    };
+    meetings[key] = [...recent, dm.date];
+
+    final details = <String, EloDetail>{
+      for (final (team, onA) in [(m.teamA, true), (m.teamB, false)])
+        for (final id in team)
+          id: EloDetail(
+            match: dm,
+            onA: onA,
+            chance: onA ? chanceA : 1 - chanceA,
+            stake: (played[id] ?? 0) < eloPlacementMatches
+                ? eloPlacementStake
+                : eloStake,
+            score: score,
+            rematch: rematch,
+          ),
+    };
+    for (final MapEntry(key: id, value: d) in details.entries) {
+      final r = rating(id) + d.delta;
       elo.ratings[id] = r;
       elo.history.putIfAbsent(id, () => [eloStart]).add(r);
-      elo.lastDelta[id] = d;
-    }
-
-    for (final id in m.teamA) {
-      apply(id, delta);
-    }
-    for (final id in m.teamB) {
-      apply(id, -delta);
+      elo.lastDelta[id] = d.delta;
+      elo.lastDetail[id] = d;
+      played[id] = (played[id] ?? 0) + 1;
     }
   }
   return elo;
