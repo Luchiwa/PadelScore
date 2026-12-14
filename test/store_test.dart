@@ -35,6 +35,14 @@ void main() {
     return s;
   }
 
+  test('la carte de récap fermée le reste après relance', () async {
+    final store = AppStore(file: file);
+    await store.load();
+    store.recapDismissed = '2026-12';
+    await store.commit();
+    expect((await reload()).recapDismissed, '2026-12');
+  });
+
   test('ce qui est enregistré se relit à l\'identique', () async {
     final store = AppStore(file: file);
     await store.load();

@@ -5,12 +5,16 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'badge_sheet.dart';
+import 'month_recap.dart';
 import 'rivalry.dart';
 
 class StatsScreen extends StatefulWidget {
-  const StatsScreen({super.key, required this.store});
+  const StatsScreen({super.key, required this.store, this.now});
 
   final AppStore store;
+
+  /// Date du jour, pour les tests ; sinon l'heure du téléphone.
+  final DateTime? now;
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -205,6 +209,9 @@ class _StatsScreenState extends State<StatsScreen> {
             playerId: playerId,
             badges: badgesOf(store, playerId),
           ),
+          // Le récap du mois n'existe que pour moi.
+          if (playerId == store.meId)
+            MonthList(store: store, now: widget.now ?? DateTime.now()),
         ],
       ),
     );

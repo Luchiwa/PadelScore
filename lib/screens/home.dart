@@ -7,6 +7,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'account.dart';
+import 'month_recap.dart';
 import 'players.dart';
 import 'session_form.dart';
 
@@ -96,6 +97,7 @@ class HomeScreen extends StatelessWidget {
     required this.store,
     this.cloud,
     required this.onSeeAll,
+    this.now,
   });
 
   final AppStore store;
@@ -103,6 +105,9 @@ class HomeScreen extends StatelessWidget {
   /// Null hors connexion possible (tests) : pas d'accès au compte.
   final Cloud? cloud;
   final VoidCallback onSeeAll;
+
+  /// Date du jour, pour les tests ; sinon l'heure du téléphone.
+  final DateTime? now;
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +117,13 @@ class HomeScreen extends StatelessWidget {
     final elo = computeElo(matches);
     final rank = elo.ranking.indexOf(me.id) + 1;
     final delta = elo.lastDelta[me.id];
+    final today = now ?? DateTime.now();
+    final recapMonth = homeRecapMonth(
+      me.id,
+      matches,
+      today,
+      store.recapDismissed,
+    );
     final form = st.results.length > 5
         ? st.results.sublist(st.results.length - 5)
         : st.results;
@@ -190,6 +202,10 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
+          if (recapMonth != null) ...[
+            HomeRecapCard(store: store, month: recapMonth, now: today),
+            const SizedBox(height: 18),
+          ],
           AppCard(
             padding: 20,
             child: Column(

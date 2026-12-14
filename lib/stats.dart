@@ -876,3 +876,196 @@ Map<String, int> rankMoves(List<DatedMatch> matches) {
       if (was.contains(id)) id: was.indexOf(id) - i,
   };
 }
+
+/// Premier mois qui a un récap : avant, trop peu de données.
+final recapFirstMonth = DateTime(2026, 12);
+
+/// Matchs à jouer dans un mois pour avoir son récap.
+const recapMinMatches = 2;
+
+bool _inMonth(DateTime d, DateTime month) =>
+    d.year == month.year && d.month == month.month;
+
+/// « 2026-12 » : le mois d'un récap, pour se souvenir de la carte fermée.
+String recapKey(DateTime month) =>
+    '${month.year}-${month.month.toString().padLeft(2, '0')}';
+
+/// Le récap d'un mois pour un joueur.
+class MonthRecap {
+  MonthRecap(this.month);
+
+  /// Le 1er du mois.
+  final DateTime month;
+  final tally = Tally();
+  int sessions = 0;
+
+  /// Classement Elo avant le premier match du mois et après le dernier.
+  double eloFrom = eloStart;
+  double eloTo = eloStart;
+
+  /// Le mois précédent, null s'il n'a aucun match.
+  Tally? previous;
+
+  /// Partenaire le plus joué du mois (au moins 2 matchs).
+  ({String id, Tally tally})? duo;
+
+  /// Plus large victoire du mois, sinon défaite la plus serrée.
+  DatedMatch? highlight;
+  bool highlightWon = false;
+
+  /// Badges débloqués dans le mois.
+  List<Badge> badges = [];
+
+  /// Paire adverse la plus jouée du mois (au moins 2 matchs), et le bilan
+  /// contre elle depuis le début jusqu'à la fin du mois.
+  Rivalry? rivalry;
+  Tally? rivalryAll;
+}
+
+/// Récap de [month] pour [playerId]. [elo] : classement global calculé sur
+/// [matches] ; [badges] : ceux du joueur, datés par `unlockedBy`.
+MonthRecap computeMonthRecap(
+  String playerId,
+  List<DatedMatch> matches,
+  EloResult elo,
+  DateTime month, {
+  List<Badge> badges = const [],
+}) {
+  final r = MonthRecap(DateTime(month.year, month.month));
+  bool plays(DatedMatch dm) =>
+      dm.match.teamA.contains(playerId) || dm.match.teamB.contains(playerId);
+  final inMonth = [
+    for (final dm in matches)
+      if (plays(dm) && _inMonth(dm.date, month)) dm,
+  ];
+  final st = computeStats(playerId, inMonth);
+  r.tally
+    ..matchesWon = st.total.matchesWon
+    ..matchesLost = st.total.matchesLost
+    ..matchesDrawn = st.total.matchesDrawn
+    ..setsWon = st.total.setsWon
+    ..setsLost = st.total.setsLost
+    ..gamesWon = st.total.gamesWon
+    ..gamesLost = st.total.gamesLost;
+  r.sessions = {for (final dm in inMonth) _sessionKey(dm)}.length;
+
+  // Elo : history[i] est le classement avant le i-ème match du joueur.
+  final details = elo.details[playerId] ?? const <EloDetail>[];
+  final history = elo.history[playerId] ?? const <double>[];
+  final idx = [
+    for (var i = 0; i < details.length; i++)
+      if (_inMonth(details[i].match.date, month)) i,
+  ];
+  if (idx.isNotEmpty) {
+    r.eloFrom = history[idx.first];
+    r.eloTo = history[idx.last + 1];
+  }
+
+  final prevMonth = DateTime(month.year, month.month - 1);
+  final prev = [
+    for (final dm in matches)
+      if (plays(dm) && _inMonth(dm.date, prevMonth)) dm,
+  ];
+  if (prev.isNotEmpty) r.previous = computeStats(playerId, prev).total;
+
+  final partners =
+      st.partners.entries
+          .where((e) => e.value.matches >= recapMinMatches)
+          .toList()
+        ..sort((a, b) => b.value.matches.compareTo(a.value.matches));
+  if (partners.firstOrNull case final p?) {
+    r.duo = (id: p.key, tally: p.value);
+  }
+
+  // Victoire la plus large en jeux (même gagnée avec moins de jeux),
+  // sinon la défaite la plus serrée.
+  int margin(DatedMatch dm) {
+    final m = dm.match;
+    return m.teamA.contains(playerId)
+        ? m.gamesA - m.gamesB
+        : m.gamesB - m.gamesA;
+  }
+
+  int result(DatedMatch dm) =>
+      dm.match.teamA.contains(playerId) ? dm.match.result : -dm.match.result;
+  for (final want in [1, -1]) {
+    for (final dm in inMonth) {
+      if (result(dm) != want) continue;
+      if (r.highlight == null || margin(dm) > margin(r.highlight!)) {
+        r.highlight = dm;
+      }
+    }
+    if (r.highlight != null) {
+      r.highlightWon = want > 0;
+      break;
+    }
+  }
+
+  r.badges = [
+    for (final b in badges)
+      if (b.unlockedBy case final by? when _inMonth(by.date, month)) b,
+  ];
+
+  final rivals = computeRivalries(playerId, inMonth, elo);
+  if (rivals.firstOrNull case final top?
+      when top.tally.matches >= recapMinMatches) {
+    r.rivalry = top;
+    final end = DateTime(month.year, month.month + 1);
+    final upTo = [
+      for (final dm in matches)
+        if (dm.date.isBefore(end)) dm,
+    ];
+    final all = computeRivalries(playerId, upTo, elo);
+    r.rivalryAll = all
+        .firstWhere(
+          (x) =>
+              _teamKey(x.mine) == _teamKey(top.mine) &&
+              _teamKey(x.theirs) == _teamKey(top.theirs),
+        )
+        .tally;
+  }
+  return r;
+}
+
+int _matchesIn(String playerId, List<DatedMatch> matches, DateTime month) =>
+    matches
+        .where(
+          (dm) =>
+              _inMonth(dm.date, month) &&
+              (dm.match.teamA.contains(playerId) ||
+                  dm.match.teamB.contains(playerId)),
+        )
+        .length;
+
+/// Mois qui ont un récap, du plus récent au plus ancien : depuis
+/// [recapFirstMonth] jusqu'au mois de [now], au moins [recapMinMatches]
+/// matchs joués.
+List<DateTime> recapMonths(
+  String playerId,
+  List<DatedMatch> matches,
+  DateTime now,
+) => [
+  for (
+    var m = DateTime(now.year, now.month);
+    !m.isBefore(recapFirstMonth);
+    m = DateTime(m.year, m.month - 1)
+  )
+    if (_matchesIn(playerId, matches, m) >= recapMinMatches) m,
+];
+
+/// Mois dont la carte s'affiche sur l'accueil à [now] : le mois précédent,
+/// du 1er au 7, s'il a son récap et que sa carte n'a pas été fermée
+/// ([dismissed] : `recapKey` du dernier mois fermé).
+DateTime? homeRecapMonth(
+  String playerId,
+  List<DatedMatch> matches,
+  DateTime now,
+  String? dismissed,
+) {
+  if (now.day > 7) return null;
+  final prev = DateTime(now.year, now.month - 1);
+  if (prev.isBefore(recapFirstMonth)) return null;
+  if (recapKey(prev) == dismissed) return null;
+  if (_matchesIn(playerId, matches, prev) < recapMinMatches) return null;
+  return prev;
+}

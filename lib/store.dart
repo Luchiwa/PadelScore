@@ -33,6 +33,10 @@ class AppStore extends ChangeNotifier {
   /// l'afficher avant la synchro et hors ligne. Null : pas indiqué.
   int? myLevel;
 
+  /// Mois (« 2026-12 ») dont j'ai fermé la carte de récap sur l'accueil.
+  /// Propre au téléphone, jamais synchronisé.
+  String? recapDismissed;
+
   /// Un compte est connecté en ce moment (non enregistré).
   bool signedIn = false;
 
@@ -117,6 +121,7 @@ class AppStore extends ChangeNotifier {
     meId = j['meId'] as String?;
     syncUserId = j['syncUserId'] as String?;
     myLevel = j['myLevel'] as int?;
+    recapDismissed = j['recapDismissed'] as String?;
     dirty = Set<String>.from(j['dirty'] as List? ?? const []);
     tombstones = Set<String>.from(j['tombstones'] as List? ?? const []);
     _sort();
@@ -146,6 +151,7 @@ class AppStore extends ChangeNotifier {
       'foreignPlayers': [for (final p in foreignPlayers.values) p.toJson()],
       'syncUserId': syncUserId,
       'myLevel': myLevel,
+      'recapDismissed': recapDismissed,
       'dirty': dirty.toList(),
       'tombstones': tombstones.toList(),
     });
@@ -172,6 +178,7 @@ class AppStore extends ChangeNotifier {
     meId = null;
     syncUserId = null;
     myLevel = null;
+    recapDismissed = null;
     signedIn = false;
     dirty = {};
     tombstones = {};
