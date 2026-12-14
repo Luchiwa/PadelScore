@@ -74,24 +74,21 @@ class AppStore extends ChangeNotifier {
     _file ??= File(
       '${(await getApplicationDocumentsDirectory()).path}/padelscore.json',
     );
-    final file = _file!;
-    final backup = File('${file.path}.bak');
-    if (await file.exists()) {
+    final path = _file!.path;
+    // Fichier principal ; sinon le temporaire complet d'une écriture coupée
+    // entre ses deux renommages ; sinon la copie de l'état précédent.
+    for (final candidate in [path, '$path.tmp', '$path.bak']) {
+      final f = File(candidate);
+      if (!await f.exists()) continue;
       try {
-        _apply(await file.readAsString());
+        _apply(await f.readAsString());
         return;
       } catch (e) {
+        // Mis de côté, jamais écrasé : de quoi récupérer les données à la main.
         debugPrint('Données illisibles, fichier mis de côté : $e');
-        await file.rename(
-          '${file.path}.illisible-${DateTime.now().millisecondsSinceEpoch}',
+        await f.rename(
+          '$candidate.illisible-${DateTime.now().millisecondsSinceEpoch}',
         );
-      }
-    }
-    if (await backup.exists()) {
-      try {
-        _apply(await backup.readAsString());
-      } catch (e) {
-        debugPrint('Copie de secours illisible : $e');
       }
     }
   }
@@ -171,10 +168,15 @@ class AppStore extends ChangeNotifier {
     signedIn = false;
     dirty = {};
     tombstones = {};
-    // La copie de secours garderait les données du compte sur le téléphone.
+    // Copie de secours et fichiers mis de côté gardent des données du compte.
     return commit().then((_) async {
-      final backup = File('${_file?.path}.bak');
-      if (_file != null && await backup.exists()) await backup.delete();
+      final file = _file;
+      if (file == null) return;
+      final name = file.uri.pathSegments.last;
+      await for (final f in file.parent.list()) {
+        final other = f.uri.pathSegments.last;
+        if (f is File && other.startsWith('$name.')) await f.delete();
+      }
     });
   }
 

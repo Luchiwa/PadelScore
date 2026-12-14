@@ -178,28 +178,26 @@ void main() {
   });
 
   group('envoi', () {
-    test('modifié pendant l\'envoi : repart à la synchronisation suivante', () {
+    test('au départ, les clés quittent l\'attente', () {
       final dirty = {'s:a', 's:b'};
       final tombstones = {'s:c'};
       final outbox = Outbox.take(dirty, tombstones);
       expect(outbox.pushed, {'s:a', 's:b'});
       expect(outbox.dead, {'s:c'});
+      // Une modification pendant l'envoi y revient donc d'elle-même, et un
+      // envoi réussi n'a plus rien à retirer.
       expect(dirty, isEmpty);
-      // Pendant l'envoi, « a » est modifiée de nouveau.
-      dirty.add('s:a');
-      // Envoi réussi : « a » reste à envoyer.
-      expect(dirty, {'s:a'});
       expect(tombstones, isEmpty);
     });
 
-    test('échec de l\'envoi : tout repart en attente', () {
+    test('échec : tout repart, sauf ce qui a changé de camp entre-temps', () {
       final dirty = {'s:a', 's:b'};
-      final tombstones = {'s:c'};
+      final tombstones = {'s:c', 's:d'};
       final outbox = Outbox.take(dirty, tombstones);
-      // Pendant l'envoi, « b » est supprimée.
-      tombstones.add('s:b');
+      tombstones.add('s:b'); // « b » supprimée pendant l'envoi
+      dirty.add('s:d'); // « d » recréée pendant l'envoi
       outbox.restore();
-      expect(dirty, {'s:a'});
+      expect(dirty, {'s:a', 's:d'});
       expect(tombstones, {'s:b', 's:c'});
     });
   });

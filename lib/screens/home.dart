@@ -84,12 +84,14 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
     required this.store,
-    required this.cloud,
+    this.cloud,
     required this.onSeeAll,
   });
 
   final AppStore store;
-  final Cloud cloud;
+
+  /// Null hors connexion possible (tests) : pas d'accès au compte.
+  final Cloud? cloud;
   final VoidCallback onSeeAll;
 
   @override
@@ -144,26 +146,29 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               IconButton(
-                tooltip: cloud.user == null ? 'Compte' : 'Profil et amis',
+                tooltip: cloud?.user == null ? 'Compte' : 'Profil et amis',
                 style: IconButton.styleFrom(
                   backgroundColor: kCard2,
                   fixedSize: const Size(44, 44),
                 ),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => AccountScreen(store: store, cloud: cloud),
-                  ),
-                ),
+                onPressed: cloud == null
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              AccountScreen(store: store, cloud: cloud!),
+                        ),
+                      ),
                 // Pastille : une demande de rattachement attend ma réponse.
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
                     Icon(
-                      cloud.user == null ? Icons.person_outline : Icons.person,
+                      cloud?.user == null ? Icons.person_outline : Icons.person,
                       color: kAccent,
                     ),
-                    if (cloud.incoming.any((l) => !l.accepted))
+                    if (cloud?.incoming.any((l) => !l.accepted) ?? false)
                       const Positioned(
                         right: -2,
                         top: -2,

@@ -87,21 +87,39 @@ void main() {
   });
 
   test(
-    'tout est illisible : l\'appli démarre vide sans rien effacer',
+    'tout illisible : vide au démarrage, et rien n\'est jamais écrasé',
     () async {
       file.writeAsStringSync('pas du json');
       File('${file.path}.bak').writeAsStringSync('pas du json non plus');
 
       final back = await reload();
       expect(back.players, isEmpty);
-      expect(
-        File('${file.path}.bak').readAsStringSync(),
-        'pas du json non plus',
-      );
-      expect(
-        dir.listSync().where((f) => f.path.contains('illisible')).length,
-        1,
-      );
+      back.addPlayer('Tom');
+      await back.commit();
+      back.addPlayer('Karim');
+      await back.commit();
+
+      final aside = [
+        for (final f in dir.listSync())
+          if (f.path.contains('illisible')) File(f.path).readAsStringSync(),
+      ];
+      expect(aside, unorderedEquals(['pas du json', 'pas du json non plus']));
+    },
+  );
+
+  test(
+    'coupure entre les deux renommages : le temporaire complet sert',
+    () async {
+      final store = AppStore(file: file);
+      await store.load();
+      store.addPlayer('Tom');
+      await store.commit();
+      store.addPlayer('Karim');
+      await store.commit();
+      // État laissé par une coupure : principal renommé, temporaire complet.
+      file.renameSync('${file.path}.tmp');
+
+      expect((await reload()).players.length, 2);
     },
   );
 
@@ -119,5 +137,8 @@ void main() {
     expect(back.players, isEmpty);
     expect(back.syncUserId, isNull);
     expect(File('${file.path}.bak').existsSync(), isFalse);
+    expect(dir.listSync().map((f) => f.uri.pathSegments.last), [
+      'padelscore.json',
+    ]);
   });
 }

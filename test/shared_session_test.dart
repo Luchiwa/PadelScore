@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:padel_score/models.dart';
+import 'package:padel_score/screens/home.dart';
 import 'package:padel_score/screens/sessions.dart';
 import 'package:padel_score/store.dart';
 import 'package:padel_score/theme.dart';
@@ -30,22 +31,31 @@ void main() {
     expect(store.dirty, isEmpty);
   });
 
-  testWidgets('toucher une session d\'ami ouvre la lecture seule', (t) async {
-    final store = AppStore();
-    store.setMe(store.addPlayer('Tom'));
-    store.shared = [shared()];
-    await store.commit();
-    await t.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: Scaffold(body: SessionsScreen(store: store)),
-      ),
-    );
+  for (final (name, build) in <(String, Widget Function(AppStore))>[
+    ('Accueil', (store) => HomeScreen(store: store, onSeeAll: () {})),
+    ('Sessions', (store) => SessionsScreen(store: store)),
+  ]) {
+    testWidgets('$name : une session d\'ami s\'ouvre en lecture seule', (
+      t,
+    ) async {
+      final store = AppStore();
+      store.setMe(store.addPlayer('Tom'));
+      store.shared = [shared()];
+      await store.commit();
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(body: build(store)),
+        ),
+      );
 
-    await t.tap(find.text('Saisie par Alex'));
-    await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Saisie par Alex'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Saisie par Alex'));
+      await t.pumpAndSettle();
 
-    expect(find.text('Retirer de mes stats'), findsOneWidget);
-    expect(find.text('Enregistrer la session'), findsNothing);
-  });
+      expect(find.text('Retirer de mes stats'), findsOneWidget);
+      expect(find.text('Enregistrer la session'), findsNothing);
+    });
+  }
 }

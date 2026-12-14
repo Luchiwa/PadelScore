@@ -69,6 +69,9 @@ class Cloud extends ChangeNotifier {
   late final StreamSubscription<AuthState> _authSub;
   Timer? _debounce;
   bool _committing = false;
+
+  /// Déconnexion ou suppression en cours : plus aucune synchro ne démarre.
+  bool _closing = false;
   Future<void>? _running;
 
   List<Friend> friends = [];
@@ -110,32 +113,39 @@ class Cloud extends ChangeNotifier {
   /// Déconnexion voulue : les données du compte sont retirées du téléphone
   /// (elles restent sur le compte), comme dans la plupart des applis.
   Future<void> signOut() async {
-    _debounce?.cancel();
-    await _running;
-    await store.clear();
+    await _close();
     try {
+      await store.clear();
       await _auth.signOut();
-    } catch (_) {
+    } catch (e) {
       // Hors ligne : la session locale est quand même effacée.
+      debugPrint('Déconnexion : $e');
+    } finally {
+      _closing = false;
     }
   }
 
   /// Supprime définitivement le compte et ses données, puis vide le
   /// téléphone. Renvoie null si tout va bien, sinon un message à afficher.
   Future<String?> deleteAccount() async {
-    _debounce?.cancel();
-    await _running; // une synchro en cours ne doit pas renvoyer les données
+    // Aucune synchro ne doit relire le compte pendant sa suppression : elle
+    // recopierait ses données sur le téléphone vidé.
+    await _close();
     try {
       await _db.rpc('delete_account');
     } catch (e) {
       debugPrint('Suppression du compte impossible : $e');
+      _closing = false;
       return 'Suppression impossible. Vérifie ta connexion et réessaie.';
     }
-    await store.clear();
     try {
+      await store.clear();
       await _auth.signOut();
-    } catch (_) {
+    } catch (e) {
       // Le compte n'existe plus : seule la session locale reste à effacer.
+      debugPrint('Après suppression : $e');
+    } finally {
+      _closing = false;
     }
     return null;
   }
@@ -161,7 +171,7 @@ class Cloud extends ChangeNotifier {
 
   /// Envoie les modifications locales peu après qu'elles ont eu lieu.
   void _onStoreChanged() {
-    if (user == null || syncing || _committing) return;
+    if (user == null || syncing || _committing || _closing) return;
     if (store.dirty.isEmpty && store.tombstones.isEmpty) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(seconds: 2), sync);
@@ -170,13 +180,22 @@ class Cloud extends ChangeNotifier {
   /// Synchronise avec le compte. Un appel pendant une synchronisation en
   /// cours attend sa fin puis en relance une, pour ne rien laisser de côté.
   Future<void> sync() {
-    final previous = _running ?? Future<void>.value();
+    // Une synchro précédente en échec (écriture impossible) ne doit pas
+    // bloquer les suivantes.
+    final previous = (_running ?? Future<void>.value()).catchError((_) {});
     return _running = previous.then((_) => _sync());
+  }
+
+  /// Attend la fin de toute synchro et empêche les suivantes.
+  Future<void> _close() async {
+    _closing = true;
+    await _running?.catchError((_) {});
+    _debounce?.cancel(); // après l'attente : la fin de synchro peut le réarmer
   }
 
   Future<void> _sync() async {
     final uid = user?.id;
-    if (uid == null) return;
+    if (uid == null || _closing) return;
     syncing = true;
     error = null;
     notifyListeners();
@@ -207,6 +226,9 @@ class Cloud extends ChangeNotifier {
       _db.from('sessions').select('id, data').eq('owner_id', uid),
       _db.from('leagues').select().eq('owner_id', uid),
     ]);
+    // Déconnexion, suppression ou changement de compte pendant la lecture :
+    // ces données ne concernent plus le téléphone.
+    if (_closing || user?.id != uid) throw StateError('compte changé');
     final profile = results[0] as Map<String, dynamic>;
 
     // Compte lu : on peut appliquer le changement de compte. Avant, un échec
@@ -308,8 +330,10 @@ class Cloud extends ChangeNotifier {
     }
 
     final name = store.me?.name ?? '';
-    if (profile['display_name'] != name ||
-        profile['me_player_id'] != store.meId) {
+    // Sans « moi » (nouveau compte vide), on n'écrase pas le profil.
+    if (store.meId != null &&
+        (profile['display_name'] != name ||
+            profile['me_player_id'] != store.meId)) {
       await _db
           .from('profiles')
           .update({'display_name': name, 'me_player_id': store.meId})
