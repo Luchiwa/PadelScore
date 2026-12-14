@@ -686,9 +686,7 @@ List<Badge> computeBadges(
       run++;
     }
     s.bestWeekRun = max(s.bestWeekRun, run);
-    final session = dm.sessionId.isEmpty
-        ? '${dm.date.toIso8601String()}|${dm.place}'
-        : dm.sessionId;
+    final session = _sessionKey(dm);
     s.sessionMatches[session] = (s.sessionMatches[session] ?? 0) + 1;
     if (dm.date.hour >= 21) s.night = true;
 
@@ -852,4 +850,29 @@ const rivalryMinMatches = 3;
       return c != 0 ? c : gap(a).compareTo(gap(b));
     });
   return (nemesis: nemesis, favorite: favorite, closest: rest.firstOrNull);
+}
+
+/// Session d'un match : son id, ou sa date et son lieu s'il n'en a pas.
+String _sessionKey(DatedMatch dm) => dm.sessionId.isEmpty
+    ? '${dm.date.toIso8601String()}|${dm.place}'
+    : dm.sessionId;
+
+/// Places gagnées (positif) ou perdues (négatif) par chaque joueur à la
+/// dernière session de [matches], entre le classement Elo d'avant et celui
+/// d'après. Un joueur classé seulement depuis n'y est pas ; vide s'il n'y a
+/// pas de session avant.
+Map<String, int> rankMoves(List<DatedMatch> matches) {
+  if (matches.isEmpty) return {};
+  final last = _sessionKey(matches.last);
+  final before = [
+    for (final dm in matches)
+      if (_sessionKey(dm) != last) dm,
+  ];
+  if (before.isEmpty) return {};
+  final was = computeElo(before).ranking;
+  final now = computeElo(matches).ranking;
+  return {
+    for (final (i, id) in now.indexed)
+      if (was.contains(id)) id: was.indexOf(id) - i,
+  };
 }

@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'elo_help.dart';
 import 'league_form.dart';
+import 'share_league.dart';
 
 class RankingScreen extends StatefulWidget {
   const RankingScreen({super.key, required this.store, this.cloud});
@@ -82,7 +83,7 @@ class _RankingScreenState extends State<RankingScreen> {
           ),
           const SizedBox(height: 16),
           if (league != null) ...[
-            _leagueHeader(league, matches.length, elo, allMatches),
+            _leagueHeader(league, matches, elo, allMatches, bestPair),
             const SizedBox(height: 16),
           ],
           if (ranking.isEmpty)
@@ -159,10 +160,12 @@ class _RankingScreenState extends State<RankingScreen> {
 
   Widget _leagueHeader(
     League league,
-    int matchCount,
+    List<DatedMatch> matches,
     EloResult elo,
     List<DatedMatch> allMatches,
+    MapEntry<String, Tally>? bestPair,
   ) {
+    final matchCount = matches.length;
     final mine = elo.ratings[store.meId];
     final global = computeElo(allMatches).ratings[store.meId];
     return AppCard(
@@ -188,6 +191,19 @@ class _RankingScreenState extends State<RankingScreen> {
               ],
             ),
           ),
+          if (matchCount > 0)
+            IconButton(
+              tooltip: 'Partager le classement',
+              onPressed: () => showLeagueShareSheet(
+                context,
+                store: store,
+                league: league,
+                matches: matches,
+                elo: elo,
+                bestPair: bestPair,
+              ),
+              icon: const Icon(Icons.ios_share, color: kAccent),
+            ),
           IconButton(
             tooltip: 'Modifier la ligue',
             onPressed: () => _editLeague(league),
