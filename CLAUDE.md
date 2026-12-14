@@ -21,12 +21,13 @@ Appli mobile pour noter ses sessions de padel entre amis (scores set par set) et
 | `lib/stats.dart` | Logique pure : stats joueur, Elo, paires, ligues, badges |
 | `lib/widgets.dart` | Widgets partagés (`AppCard`, `Num`, `Label`, `SessionCard`…) et formatage |
 | `lib/screens/` | Un fichier par écran |
+| `supabase/migrations/` | Schéma de la base, règles d'accès et fonctions RPC |
 | `test/` | Tests unitaires (stats, synchro) et tests de widgets (ligues, saisie des scores) |
 | `assets/` | Polices Barlow et icône de l'appli |
 
 Le téléphone est la référence : `AppStore` est la seule source pour l'interface, et `Cloud` le recopie vers Supabase ou depuis Supabase. Les sessions d'un ami (`store.shared`) sont en lecture seule. Leur id est `<uid de l'ami>:<id de la session>`, et elles ne vont jamais dans `ownSessions`.
 
-Côté Supabase : tables `profiles`, `players`, `sessions` (contenu en JSON dans `data`), `leagues`, `friendships`, `invites`, `link_exclusions`. RLS active partout, et les actions sensibles passent par des fonctions RPC. Le schéma n'est pas versionné dans le dépôt : il vit dans les migrations du projet Supabase.
+Côté Supabase : tables `profiles`, `players`, `sessions` (contenu en JSON dans `data`), `leagues`, `friendships`, `invites`, `link_exclusions`. RLS active partout, et les actions sensibles passent par des fonctions RPC. Le schéma est versionné dans `supabase/migrations/` : toute modification de la base passe par un nouveau fichier, appliqué au projet avec la même version (MCP `apply_migration`, puis renommer le fichier selon `list_migrations`).
 
 ## Commandes
 
