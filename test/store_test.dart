@@ -86,13 +86,38 @@ void main() {
     expect(File(aside.single.path).readAsStringSync(), '{"players": [');
   });
 
-  test('tout est illisible : l\'appli démarre vide sans rien effacer', () async {
-    file.writeAsStringSync('pas du json');
-    File('${file.path}.bak').writeAsStringSync('pas du json non plus');
+  test(
+    'tout est illisible : l\'appli démarre vide sans rien effacer',
+    () async {
+      file.writeAsStringSync('pas du json');
+      File('${file.path}.bak').writeAsStringSync('pas du json non plus');
 
+      final back = await reload();
+      expect(back.players, isEmpty);
+      expect(
+        File('${file.path}.bak').readAsStringSync(),
+        'pas du json non plus',
+      );
+      expect(
+        dir.listSync().where((f) => f.path.contains('illisible')).length,
+        1,
+      );
+    },
+  );
+
+  test('déconnexion : plus rien du compte sur le téléphone', () async {
+    final store = AppStore(file: file);
+    await store.load();
+    store.addPlayer('Tom');
+    await store.commit();
+    store.addPlayer('Karim'); // crée le .bak
+    store.syncUserId = 'u1';
+    await store.commit();
+
+    await store.clear();
     final back = await reload();
     expect(back.players, isEmpty);
-    expect(File('${file.path}.bak').readAsStringSync(), 'pas du json non plus');
-    expect(dir.listSync().where((f) => f.path.contains('illisible')).length, 1);
+    expect(back.syncUserId, isNull);
+    expect(File('${file.path}.bak').existsSync(), isFalse);
   });
 }

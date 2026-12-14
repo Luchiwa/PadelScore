@@ -98,3 +98,73 @@ bool sameDayAsAny(Session s, Iterable<Session> mine) => mine.any(
       o.date.month == s.date.month &&
       o.date.day == s.date.day,
 );
+
+/// Situation des données du téléphone à la connexion d'un compte.
+enum AccountChange {
+  /// Jamais synchronisé : les données du téléphone montent sur le compte.
+  guest,
+
+  /// Même compte qu'avant : fusion normale.
+  same,
+
+  /// Données d'un autre compte : remplacées par celles du compte connecté.
+  other,
+}
+
+AccountChange accountChange(String? syncedUserId, String userId) =>
+    syncedUserId == null
+    ? AccountChange.guest
+    : (syncedUserId == userId ? AccountChange.same : AccountChange.other);
+
+/// Remplace le joueur [oldId] par [newId] dans les sessions et les ligues.
+/// Renvoie les clés de synchronisation ('s:id', 'l:id') modifiées.
+Set<String> replacePlayer(
+  String oldId,
+  String newId, {
+  required List<Session> sessions,
+  required List<League> leagues,
+}) {
+  List<String> swap(List<String> ids) => [
+    for (final id in ids) id == oldId ? newId : id,
+  ];
+  final changed = <String>{};
+  for (final s in sessions) {
+    if (!s.playerIds.contains(oldId)) continue;
+    s.playerIds = swap(s.playerIds);
+    for (final m in s.matches) {
+      m.teamA = swap(m.teamA);
+      m.teamB = swap(m.teamB);
+    }
+    changed.add('s:${s.id}');
+  }
+  for (final l in leagues) {
+    if (!l.playerIds.contains(oldId)) continue;
+    l.playerIds = swap(l.playerIds).toSet().toList();
+    changed.add('l:${l.id}');
+  }
+  return changed;
+}
+
+/// Ce qu'une synchronisation envoie : retiré des listes d'attente dès le
+/// départ, pour qu'une modification faite pendant l'envoi y revienne et
+/// parte à la synchronisation suivante.
+class Outbox {
+  Outbox.take(this._dirty, this._tombstones)
+    : pushed = Set.of(_dirty),
+      dead = Set.of(_tombstones) {
+    _dirty.removeAll(pushed);
+    _tombstones.removeAll(dead);
+  }
+
+  final Set<String> _dirty;
+  final Set<String> _tombstones;
+  final Set<String> pushed;
+  final Set<String> dead;
+
+  /// Échec de l'envoi : tout repart en attente, sauf ce qui a été supprimé
+  /// (ou recréé) entre-temps.
+  void restore() {
+    _dirty.addAll(pushed.where((k) => !_tombstones.contains(k)));
+    _tombstones.addAll(dead.where((k) => !_dirty.contains(k)));
+  }
+}

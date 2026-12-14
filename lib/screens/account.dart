@@ -214,6 +214,45 @@ class _Profile extends StatelessWidget {
         '${at == null ? '' : ' · ${TimeOfDay.fromDateTime(at).hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}'}';
   }
 
+  /// Envoie d'abord ce qui reste, puis confirme : les données quittent le
+  /// téléphone (elles restent sur le compte).
+  Future<void> _signOut(BuildContext context) async {
+    final pending = await cloud.flush();
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('Se déconnecter ?'),
+        content: Text(
+          pending == 0
+              ? 'Tes sessions restent sur ton compte. Elles sont retirées de '
+                    'ce téléphone et reviendront à ta prochaine connexion.'
+              : '$pending modification${pending > 1 ? 's' : ''} n\'${pending > 1 ? 'ont' : 'a'} '
+                    'pas pu être sauvegardée${pending > 1 ? 's' : ''} (pas de '
+                    'connexion ?). En te déconnectant maintenant, tu '
+                    '${pending > 1 ? 'les' : 'la'} perds.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Se déconnecter',
+              style: TextStyle(color: pending == 0 ? null : kLoss),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    Navigator.popUntil(context, (route) => route.isFirst);
+    await cloud.signOut();
+  }
+
   void _push(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
@@ -402,7 +441,7 @@ class _Profile extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: cloud.signOut,
+            onPressed: () => _signOut(context),
             child: const Text(
               'Se déconnecter',
               style: TextStyle(color: kMuted),

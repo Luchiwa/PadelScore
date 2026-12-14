@@ -41,6 +41,7 @@ flutter build ios        # nécessite un Mac, Xcode et une équipe de signature
 
 - Sans compte, tout reste **sur le téléphone**, dans un fichier JSON du dossier de l'appli. Désinstaller l'appli efface alors les données.
 - Avec un compte, joueurs, sessions et ligues sont copiés sur [Supabase](https://supabase.com) (hébergé en Europe). Le téléphone reste la référence et l'appli fonctionne hors ligne.
+- À la première connexion, les données déjà saisies sur le téléphone montent sur le compte. Se déconnecter les retire du téléphone (elles restent sur le compte) ; l'appli prévient si des modifications n'ont pas encore pu être envoyées.
 - Un ami rattaché à l'un de tes joueurs voit les sessions où ce joueur apparaît, ainsi que les noms de tes joueurs. Il ne voit ni tes autres sessions ni tes ligues, et ne peut rien modifier.
 - La recherche de lieux envoie le texte saisi au service [Photon](https://photon.komoot.io) (données OpenStreetMap). Hors ligne, le lieu reste saisissable librement.
 

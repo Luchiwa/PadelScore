@@ -131,4 +131,76 @@ void main() {
       expect(sameDayAsAny(s, [on(20)]), isFalse);
     });
   });
+
+  group('changement de compte', () {
+    test('jamais synchronisé, même compte, autre compte', () {
+      expect(accountChange(null, 'u1'), AccountChange.guest);
+      expect(accountChange('u1', 'u1'), AccountChange.same);
+      expect(accountChange('u1', 'u2'), AccountChange.other);
+    });
+
+    test('le « moi » du téléphone est remplacé par celui du compte', () {
+      final sessions = [
+        Session(
+          id: 's1',
+          date: DateTime(2026, 12, 1),
+          playerIds: ['vieux-moi', 'karim'],
+          matches: [
+            PadelMatch(
+              teamA: ['vieux-moi'],
+              teamB: ['karim'],
+              sets: [SetScore(6, 2)],
+            ),
+          ],
+        ),
+        Session(
+          id: 's2',
+          date: DateTime(2026, 12, 2),
+          playerIds: ['karim', 'hugo'],
+          matches: [],
+        ),
+      ];
+      final leagues = [
+        League(id: 'l1', name: 'Amis', playerIds: ['vieux-moi', 'karim']),
+      ];
+      final changed = replacePlayer(
+        'vieux-moi',
+        'moi-du-compte',
+        sessions: sessions,
+        leagues: leagues,
+      );
+      expect(changed, {'s:s1', 'l:l1'});
+      expect(sessions[0].playerIds, ['moi-du-compte', 'karim']);
+      expect(sessions[0].matches.single.teamA, ['moi-du-compte']);
+      expect(leagues.single.playerIds, ['moi-du-compte', 'karim']);
+      expect(sessions[1].playerIds, ['karim', 'hugo']);
+    });
+  });
+
+  group('envoi', () {
+    test('modifié pendant l\'envoi : repart à la synchronisation suivante', () {
+      final dirty = {'s:a', 's:b'};
+      final tombstones = {'s:c'};
+      final outbox = Outbox.take(dirty, tombstones);
+      expect(outbox.pushed, {'s:a', 's:b'});
+      expect(outbox.dead, {'s:c'});
+      expect(dirty, isEmpty);
+      // Pendant l'envoi, « a » est modifiée de nouveau.
+      dirty.add('s:a');
+      // Envoi réussi : « a » reste à envoyer.
+      expect(dirty, {'s:a'});
+      expect(tombstones, isEmpty);
+    });
+
+    test('échec de l\'envoi : tout repart en attente', () {
+      final dirty = {'s:a', 's:b'};
+      final tombstones = {'s:c'};
+      final outbox = Outbox.take(dirty, tombstones);
+      // Pendant l'envoi, « b » est supprimée.
+      tombstones.add('s:b');
+      outbox.restore();
+      expect(dirty, {'s:a'});
+      expect(tombstones, {'s:b', 's:c'});
+    });
+  });
 }

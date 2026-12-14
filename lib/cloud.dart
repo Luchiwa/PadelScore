@@ -51,8 +51,10 @@ class Cloud extends ChangeNotifier {
     _authSub = _auth.onAuthStateChange.listen((state) {
       if (state.event == AuthChangeEvent.signedOut) {
         _forget();
-      } else if (state.event == AuthChangeEvent.signedIn ||
-          state.event == AuthChangeEvent.initialSession) {
+      } else if (state.session != null &&
+          (state.event == AuthChangeEvent.signedIn ||
+              state.event == AuthChangeEvent.initialSession)) {
+        store.signedIn = true;
         sync();
       }
       notifyListeners();
@@ -97,15 +99,37 @@ class Cloud extends ChangeNotifier {
   Future<void> signInWith(OAuthProvider provider) =>
       _auth.signInWithOAuth(provider, redirectTo: _authRedirect);
 
-  Future<void> signOut() => _auth.signOut();
+  /// Envoie ce qui reste à envoyer. Renvoie le nombre de modifications qui
+  /// n'ont pas pu partir (hors ligne).
+  Future<int> flush() async {
+    _debounce?.cancel();
+    await sync();
+    return store.dirty.length + store.tombstones.length;
+  }
 
-  /// Les données restent sur le téléphone ; on oublie ce qui vient du compte.
+  /// Déconnexion voulue : les données du compte sont retirées du téléphone
+  /// (elles restent sur le compte), comme dans la plupart des applis.
+  Future<void> signOut() async {
+    _debounce?.cancel();
+    await _running;
+    await store.clear();
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      // Hors ligne : la session locale est quand même effacée.
+    }
+  }
+
+  /// Fin de session (voulue ou non, par exemple session expirée) : on oublie
+  /// ce qui vient des amis. Les données du compte et le compte associé
+  /// restent, pour ne rien perdre de ce qui n'a pas encore été envoyé.
   void _forget() {
+    _debounce?.cancel();
     friends = [];
     incoming = [];
     lastSync = null;
     error = null;
-    store.syncUserId = null;
+    store.signedIn = false;
     store.shared = [];
     store.foreignPlayers = {};
     for (final p in store.players) {
@@ -151,22 +175,12 @@ class Cloud extends ChangeNotifier {
       _committing = false;
       notifyListeners();
     }
+    // Modifié pendant l'envoi : on renvoie.
+    if (error == null) _onStoreChanged();
   }
 
   /// Mes joueurs, sessions et ligues : fusion avec le compte, puis envoi.
   Future<void> _syncOwn(String uid) async {
-    final firstTime = store.syncUserId != uid;
-    if (firstTime) {
-      // Tout ce qui est sur le téléphone part sur le compte.
-      store.dirty = {
-        for (final p in store.players) 'p:${p.id}',
-        for (final s in store.ownSessions) 's:${s.id}',
-        for (final l in store.leagues) 'l:${l.id}',
-      };
-      store.tombstones = {};
-      store.syncUserId = uid;
-    }
-
     final results = await Future.wait<dynamic>([
       _db.from('profiles').select().eq('id', uid).single(),
       _db.from('players').select().eq('owner_id', uid),
@@ -174,6 +188,32 @@ class Cloud extends ChangeNotifier {
       _db.from('leagues').select().eq('owner_id', uid),
     ]);
     final profile = results[0] as Map<String, dynamic>;
+
+    // Compte lu : on peut appliquer le changement de compte. Avant, un échec
+    // (hors ligne) laisserait le téléphone à moitié converti.
+    final change = accountChange(store.syncUserId, uid);
+    switch (change) {
+      case AccountChange.guest:
+        // Tout ce qui est sur le téléphone part sur le compte.
+        store.dirty = {
+          for (final p in store.players) 'p:${p.id}',
+          for (final s in store.ownSessions) 's:${s.id}',
+          for (final l in store.leagues) 'l:${l.id}',
+        };
+        store.tombstones = {};
+      case AccountChange.other:
+        // Données d'un autre compte (déconnexion non voulue) : elles sont
+        // sur leur compte, on ne les mélange pas avec celui-ci.
+        store.players = [];
+        store.ownSessions = [];
+        store.leagues = [];
+        store.meId = null;
+        store.dirty = {};
+        store.tombstones = {};
+      case AccountChange.same:
+        break;
+    }
+    store.syncUserId = uid;
     final remotePlayers = {
       for (final r in results[1] as List) r['id'] as String: _player(r),
     };
@@ -219,31 +259,58 @@ class Cloud extends ChangeNotifier {
       tombstones: store.tombstones,
     );
 
-    // Nouveau téléphone : le « moi » du compte remplace celui créé à
-    // l'accueil, qu'on supprime s'il n'a servi à rien.
+    // Première connexion de ce téléphone : le « moi » du compte remplace
+    // celui créé à l'accueil, partout où il apparaît.
     final cloudMe = profile['me_player_id'] as String?;
-    if (firstTime && remotePlayers.containsKey(cloudMe)) {
+    if (change != AccountChange.same && remotePlayers.containsKey(cloudMe)) {
       final oldMe = store.meId;
       store.meId = cloudMe;
-      if (oldMe != cloudMe &&
-          !store.ownSessions.any((s) => s.playerIds.contains(oldMe))) {
+      if (oldMe != null && oldMe != cloudMe) {
+        store.dirty.addAll(
+          replacePlayer(
+            oldMe,
+            cloudMe!,
+            sessions: store.ownSessions,
+            leagues: store.leagues,
+          ),
+        );
         store.players.removeWhere((p) => p.id == oldMe);
         store.dirty.remove('p:$oldMe');
       }
     }
 
-    final pushed = Set.of(store.dirty);
-    final dead = Set.of(store.tombstones);
+    final outbox = Outbox.take(store.dirty, store.tombstones);
+    try {
+      await _push(uid, outbox.pushed, outbox.dead);
+    } catch (_) {
+      outbox.restore();
+      rethrow;
+    }
+
+    final name = store.me?.name ?? '';
+    if (profile['display_name'] != name ||
+        profile['me_player_id'] != store.meId) {
+      await _db
+          .from('profiles')
+          .update({'display_name': name, 'me_player_id': store.meId})
+          .eq('id', uid);
+    }
+  }
+
+  /// Envoie les éléments [pushed] et supprime ceux de [dead] sur le compte.
+  Future<void> _push(String uid, Set<String> pushed, Set<String> dead) async {
     Future<void> upsert(String table, List<Map<String, dynamic>> rows) async {
       if (rows.isNotEmpty) await _db.from(table).upsert(rows);
     }
 
-    await upsert('players', [
+    // Lignes préparées avant tout envoi : une modification faite pendant
+    // l'envoi repart à la synchronisation suivante.
+    final players = [
       for (final p in store.players)
         if (pushed.contains('p:${p.id}'))
           {'owner_id': uid, 'id': p.id, 'name': p.name},
-    ]);
-    await upsert('sessions', [
+    ];
+    final sessions = [
       for (final s in store.ownSessions)
         if (pushed.contains('s:${s.id}'))
           {
@@ -254,8 +321,8 @@ class Cloud extends ChangeNotifier {
             'data': s.toJson(),
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           },
-    ]);
-    await upsert('leagues', [
+    ];
+    final leagues = [
       for (final l in store.leagues)
         if (pushed.contains('l:${l.id}'))
           {
@@ -264,7 +331,10 @@ class Cloud extends ChangeNotifier {
             'name': l.name,
             'player_ids': l.playerIds,
           },
-    ]);
+    ];
+    await upsert('players', players);
+    await upsert('sessions', sessions);
+    await upsert('leagues', leagues);
     for (final (prefix, table) in [
       ('s', 'sessions'),
       ('l', 'leagues'),
@@ -277,17 +347,6 @@ class Cloud extends ChangeNotifier {
       if (ids.isNotEmpty) {
         await _db.from(table).delete().eq('owner_id', uid).inFilter('id', ids);
       }
-    }
-    store.dirty.removeAll(pushed);
-    store.tombstones.removeAll(dead);
-
-    final name = store.me?.name ?? '';
-    if (profile['display_name'] != name ||
-        profile['me_player_id'] != store.meId) {
-      await _db
-          .from('profiles')
-          .update({'display_name': name, 'me_player_id': store.meId})
-          .eq('id', uid);
     }
   }
 

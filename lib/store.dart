@@ -25,8 +25,12 @@ class AppStore extends ChangeNotifier {
   List<Session> shared = [];
   Map<String, Player> foreignPlayers = {};
 
-  /// Compte avec lequel les données ont été synchronisées (null : aucun).
+  /// Compte auquel appartiennent les données (null : jamais synchronisé).
+  /// Reste renseigné après une déconnexion non voulue.
   String? syncUserId;
+
+  /// Un compte est connecté en ce moment (non enregistré).
+  bool signedIn = false;
 
   /// Éléments à envoyer ('p:id', 's:id', 'l:id') et suppressions à propager.
   Set<String> dirty = {};
@@ -59,9 +63,8 @@ class AppStore extends ChangeNotifier {
 
   /// 'accepted' : le joueur a un compte rattaché (ou c'est moi, connecté) ;
   /// 'pending' : demande envoyée ; null : joueur simplement saisi.
-  String? linkStatusOf(String id) => id == meId
-      ? (syncUserId == null ? null : 'accepted')
-      : playerById(id)?.linkStatus;
+  String? linkStatusOf(String id) =>
+      id == meId ? (signedIn ? 'accepted' : null) : playerById(id)?.linkStatus;
 
   bool isPlayerUsed(String id) => _all.any((s) => s.playerIds.contains(id));
 
@@ -154,6 +157,25 @@ class AppStore extends ChangeNotifier {
     await tmp.writeAsString(data, flush: true);
     if (await file.exists()) await file.rename('${file.path}.bak');
     await tmp.rename(file.path);
+  }
+
+  /// Efface toutes les données du téléphone (déconnexion voulue).
+  Future<void> clear() {
+    players = [];
+    ownSessions = [];
+    leagues = [];
+    shared = [];
+    foreignPlayers = {};
+    meId = null;
+    syncUserId = null;
+    signedIn = false;
+    dirty = {};
+    tombstones = {};
+    // La copie de secours garderait les données du compte sur le téléphone.
+    return commit().then((_) async {
+      final backup = File('${_file?.path}.bak');
+      if (_file != null && await backup.exists()) await backup.delete();
+    });
   }
 
   void _touch(String key) {
