@@ -4,6 +4,7 @@ import '../stats.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'badge_sheet.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key, required this.store});
@@ -188,45 +189,13 @@ class _StatsScreenState extends State<StatsScreen> {
               statusOf: store.linkStatusOf,
             ),
             _TallyList(title: 'Par lieu', entries: places, nameOf: (n) => n),
-            const SectionTitle('Badges'),
-            const SizedBox(height: 10),
-            GridView.count(
-              crossAxisCount: 3,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.15,
-              children: [
-                for (final b in computeBadges(st))
-                  Opacity(
-                    opacity: b.unlocked ? 1 : 0.35,
-                    child: AppCard(
-                      padding: 10,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Num(
-                            b.short,
-                            size: 26,
-                            color: b.unlocked ? kAccent : kMuted,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            b.label,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
           ],
+          const SizedBox(height: 8),
+          BadgeSection(
+            store: store,
+            playerId: playerId,
+            badges: badgesOf(store, playerId),
+          ),
         ],
       ),
     );

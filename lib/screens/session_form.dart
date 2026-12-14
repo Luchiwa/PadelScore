@@ -9,6 +9,7 @@ import '../places.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'badge_sheet.dart';
 import 'place_field.dart';
 import 'score_box.dart';
 import 'session_form_fields.dart';
@@ -187,8 +188,10 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
       }
     }
     s.placeName = s.placeName.trim();
+    final before = unlockedIds(store);
     store.saveSession(s);
-    Navigator.pop(context);
+    final nav = Navigator.of(context)..pop();
+    announceNewBadges(nav.context, store, before);
   }
 
   Future<void> _delete() async {

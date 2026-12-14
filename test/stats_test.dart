@@ -96,7 +96,6 @@ void main() {
     ]);
     expect(st.currentStreak, 3);
     expect(st.bestWinStreak, 3);
-    expect(st.hasBagel, isTrue);
   });
 
   test('Elo : à forces égales, chacun gagne ou perd autant', () {

@@ -3,11 +3,21 @@ import 'dart:math';
 import 'models.dart';
 
 class DatedMatch {
-  const DatedMatch(this.date, this.place, this.match);
+  const DatedMatch(
+    this.date,
+    this.place,
+    this.match, {
+    this.sessionId = '',
+    this.gamesPerSet = 6,
+  });
 
   final DateTime date;
   final String place;
   final PadelMatch match;
+  final String sessionId;
+
+  /// Jeux pour gagner un set dans la session (6, 9…).
+  final int gamesPerSet;
 }
 
 /// Tous les matchs des sessions, du plus ancien au plus récent.
@@ -17,7 +27,14 @@ List<DatedMatch> flattenMatches(Iterable<Session> sessions, {DateTime? from}) {
         ..sort((a, b) => a.date.compareTo(b.date));
   return [
     for (final s in sorted)
-      for (final m in s.matches) DatedMatch(s.date, s.placeName, m),
+      for (final m in s.matches)
+        DatedMatch(
+          s.date,
+          s.placeName,
+          m,
+          sessionId: s.id,
+          gamesPerSet: s.gamesPerSet,
+        ),
   ];
 }
 
@@ -85,9 +102,6 @@ class PlayerStats {
 
   DatedMatch? biggestWin;
   int biggestWinDiff = 0;
-
-  /// A gagné au moins un set sans perdre un jeu.
-  bool hasBagel = false;
 }
 
 PlayerStats computeStats(String playerId, List<DatedMatch> matches) {
@@ -123,11 +137,6 @@ PlayerStats computeStats(String playerId, List<DatedMatch> matches) {
     if (r > 0 && diff > st.biggestWinDiff) {
       st.biggestWinDiff = diff;
       st.biggestWin = dm;
-    }
-    for (final s in m.sets) {
-      final mine = onA ? s.a : s.b;
-      final theirs = onA ? s.b : s.a;
-      if (mine >= 4 && theirs == 0) st.hasBagel = true;
     }
   }
   return st;
@@ -190,6 +199,13 @@ class EloResult {
 
   /// Détail du dernier match joué, par joueur.
   final lastDetail = <String, EloDetail>{};
+
+  /// Détail de chaque match joué, par joueur, dans l'ordre.
+  final details = <String, List<EloDetail>>{};
+
+  /// Premier match après lequel le joueur était 1er du classement, ses
+  /// matchs de placement terminés.
+  final firstAt = <String, DatedMatch>{};
 
   /// Identifiants classés du meilleur au moins bon.
   List<String> get ranking =>
@@ -264,7 +280,14 @@ EloResult computeElo(List<DatedMatch> matches) {
       elo.history.putIfAbsent(id, () => [eloStart]).add(r);
       elo.lastDelta[id] = d.delta;
       elo.lastDetail[id] = d;
+      elo.details.putIfAbsent(id, () => []).add(d);
       played[id] = (played[id] ?? 0) + 1;
+    }
+    final best = elo.ratings.values.reduce(max);
+    for (final MapEntry(key: id, value: r) in elo.ratings.entries) {
+      if (r == best && (played[id] ?? 0) >= eloPlacementMatches) {
+        elo.firstAt.putIfAbsent(id, () => dm);
+      }
     }
   }
   return elo;
@@ -287,18 +310,419 @@ Map<String, Tally> computePairs(List<DatedMatch> matches) {
 }
 
 class Badge {
-  const Badge(this.short, this.label, this.unlocked);
+  const Badge({
+    required this.id,
+    required this.category,
+    required this.label,
+    required this.condition,
+    required this.value,
+    required this.target,
+    this.start = 0,
+    this.unlockedBy,
+    this.hint,
+  });
 
-  final String short;
+  final String id;
+  final String category;
   final String label;
-  final bool unlocked;
+
+  /// Ce qu'il faut faire, en une phrase.
+  final String condition;
+
+  /// Progression : [value] sur [target].
+  final int value;
+  final int target;
+
+  /// Point de départ de la progression (1000 pour un classement Elo).
+  final int start;
+
+  /// Part du chemin parcouru, de 0 à 1.
+  double get progress => ((value - start) / (target - start)).clamp(0, 1);
+
+  /// Match après lequel le badge a été obtenu, null s'il ne l'est pas.
+  final DatedMatch? unlockedBy;
+
+  /// Partenaire (id) ou lieu le plus avancé, pour les badges qui en dépendent.
+  final String? hint;
+
+  bool get unlocked => unlockedBy != null;
 }
 
-List<Badge> computeBadges(PlayerStats st) => [
-  Badge('1', '1re victoire', st.total.matchesWon >= 1),
-  Badge('10', '10 matchs', st.total.matches >= 10),
-  Badge('50', '50 matchs', st.total.matches >= 50),
-  Badge('×5', '5 d\'affilée', st.bestWinStreak >= 5),
-  Badge('6-0', 'Roue de vélo', st.hasBagel),
-  Badge('25V', '25 victoires', st.total.matchesWon >= 25),
+/// Définition d'un badge : sa progression d'après l'état courant.
+typedef _BadgeDef = (
+  String id,
+  String category,
+  String label,
+  String condition,
+  int target,
+  int Function(_BadgeState s) value,
+);
+
+/// Ce qu'on sait d'un joueur après chacun de ses matchs.
+class _BadgeState {
+  int matches = 0;
+  int wins = 0;
+  int streak = 0;
+  int bestStreak = 0;
+  bool darkRun = false;
+  bool bagel = false;
+  bool bulldozer = false;
+  bool remontada = false;
+  int tiebreaks = 0;
+  bool marathon = false;
+  bool exploit = false;
+  bool revenge = false;
+  double bestRating = eloStart;
+  double bestGain = 0;
+  final beatenBy = <String>{};
+  final partnerMatches = <String, int>{};
+  final partnerWins = <String, int>{};
+  final placeMatches = <String, int>{};
+  final weeks = <DateTime>{};
+  int bestWeekRun = 0;
+  final sessionMatches = <String, int>{};
+  bool night = false;
+
+  static int _max(Map<String, int> m) => m.values.fold(0, max);
+}
+
+const _parcours = 'Parcours';
+const _series = 'Victoires et séries';
+const _scores = 'Scores';
+const _ranking = 'Classement';
+const _friends = 'Entre amis';
+const _court = 'Terrain';
+
+final List<_BadgeDef> _badgeDefs = [
+  (
+    'first_win',
+    _parcours,
+    '1re victoire',
+    'Gagner un premier match',
+    1,
+    (s) => s.wins,
+  ),
+  ('m10', _parcours, '10 matchs', 'Jouer 10 matchs', 10, (s) => s.matches),
+  ('m50', _parcours, '50 matchs', 'Jouer 50 matchs', 50, (s) => s.matches),
+  ('m100', _parcours, 'Centurion', 'Jouer 100 matchs', 100, (s) => s.matches),
+  ('w25', _series, '25 victoires', 'Gagner 25 matchs', 25, (s) => s.wins),
+  ('w50', _series, '50 victoires', 'Gagner 50 matchs', 50, (s) => s.wins),
+  (
+    'streak5',
+    _series,
+    '5 d\'affilée',
+    'Gagner 5 matchs de suite',
+    5,
+    (s) => s.bestStreak,
+  ),
+  (
+    'streak10',
+    _series,
+    'Intouchable',
+    'Gagner 10 matchs de suite',
+    10,
+    (s) => s.bestStreak,
+  ),
+  (
+    'dark_run',
+    _series,
+    'Fin de série noire',
+    'Gagner juste après 3 défaites de suite',
+    1,
+    (s) => s.darkRun ? 1 : 0,
+  ),
+  (
+    'bagel',
+    _scores,
+    'Roue de vélo',
+    'Gagner un set 6-0',
+    1,
+    (s) => s.bagel ? 1 : 0,
+  ),
+  (
+    'bulldozer',
+    _scores,
+    'Bulldozer',
+    'Gagner un match 6-0 6-0',
+    1,
+    (s) => s.bulldozer ? 1 : 0,
+  ),
+  (
+    'remontada',
+    _scores,
+    'Remontada',
+    'Gagner après avoir perdu le 1er set',
+    1,
+    (s) => s.remontada ? 1 : 0,
+  ),
+  (
+    'tiebreak3',
+    _scores,
+    'Nerfs d\'acier',
+    'Gagner 3 sets au tie-break',
+    3,
+    (s) => s.tiebreaks,
+  ),
+  (
+    'marathon',
+    _scores,
+    'Marathon',
+    'Jouer un match de 30 jeux ou plus',
+    1,
+    (s) => s.marathon ? 1 : 0,
+  ),
+  (
+    'exploit',
+    _ranking,
+    'Exploit',
+    'Gagner avec moins de 35 % de chances',
+    1,
+    (s) => s.exploit ? 1 : 0,
+  ),
+  (
+    'revenge',
+    _ranking,
+    'Revanche',
+    'Battre un duo qui t\'avait battu',
+    1,
+    (s) => s.revenge ? 1 : 0,
+  ),
+  (
+    'summit',
+    _ranking,
+    'Sommet',
+    'Atteindre 1100 Elo',
+    1100,
+    (s) => s.bestRating.floor(),
+  ),
+  (
+    'on_fire',
+    _ranking,
+    'En forme',
+    'Prendre 50 Elo en 30 jours',
+    50,
+    (s) => s.bestGain.floor(),
+  ),
+  (
+    'number_one',
+    _ranking,
+    'Numéro 1',
+    'Être 1er du classement global',
+    1,
+    (_) => 0,
+  ),
+  (
+    'league_king',
+    _ranking,
+    'Roi de la ligue',
+    'Être 1er d\'une ligue d\'au moins 4 joueurs',
+    1,
+    (_) => 0,
+  ),
+  (
+    'loyal',
+    _friends,
+    'Fidèle',
+    '10 matchs avec le même partenaire',
+    10,
+    (s) => _BadgeState._max(s.partnerMatches),
+  ),
+  (
+    'duo',
+    _friends,
+    'Duo de choc',
+    '5 victoires avec le même partenaire',
+    5,
+    (s) => _BadgeState._max(s.partnerWins),
+  ),
+  (
+    'social',
+    _friends,
+    'Sociable',
+    'Jouer avec 10 partenaires différents',
+    10,
+    (s) => s.partnerMatches.length,
+  ),
+  (
+    'globetrotter',
+    _court,
+    'Globe-trotter',
+    'Jouer dans 3 lieux différents',
+    3,
+    (s) => s.placeMatches.length,
+  ),
+  (
+    'regular',
+    _court,
+    'Habitué',
+    '10 matchs dans le même lieu',
+    10,
+    (s) => _BadgeState._max(s.placeMatches),
+  ),
+  (
+    'weekly',
+    _court,
+    'Assidu',
+    'Jouer 4 semaines de suite',
+    4,
+    (s) => s.bestWeekRun,
+  ),
+  (
+    'big_session',
+    _court,
+    'Grosse session',
+    '5 matchs dans une même session',
+    5,
+    (s) => _BadgeState._max(s.sessionMatches),
+  ),
+  (
+    'night_owl',
+    _court,
+    'Oiseau de nuit',
+    'Une session commencée à 21 h ou plus',
+    1,
+    (s) => s.night ? 1 : 0,
+  ),
 ];
+
+/// Clé d'une équipe, sans ordre.
+String _teamKey(List<String> team) => ([...team]..sort()).join('+');
+
+/// Lundi de la semaine de [d].
+DateTime _monday(DateTime d) => DateTime.utc(
+  d.year,
+  d.month,
+  d.day,
+).subtract(Duration(days: d.weekday - 1));
+
+/// Les 28 badges de [playerId] d'après tous ses [matches] (chronologiques),
+/// [elo] calculé sur ces mêmes matchs et l'Elo de chaque ligue d'au moins
+/// 4 joueurs ([leagueElos]).
+List<Badge> computeBadges(
+  String playerId,
+  List<DatedMatch> matches,
+  EloResult elo, {
+  List<EloResult> leagueElos = const [],
+}) {
+  final s = _BadgeState();
+  final unlocked = <String, DatedMatch>{};
+  // Détail Elo et classement après le match, par match du joueur.
+  final eloOf = Map<PadelMatch, (EloDetail, double)>.identity();
+  final details = elo.details[playerId] ?? const <EloDetail>[];
+  final history = elo.history[playerId] ?? const <double>[];
+  for (var i = 0; i < details.length; i++) {
+    eloOf[details[i].match.match] = (details[i], history[i + 1]);
+  }
+  // Classements datés, pour « En forme ».
+  final ratings = <(DateTime, double)>[];
+
+  for (final dm in matches) {
+    final m = dm.match;
+    final onA = m.teamA.contains(playerId);
+    if (!onA && !m.teamB.contains(playerId)) continue;
+    final mine = onA ? m.teamA : m.teamB;
+    final theirs = onA ? m.teamB : m.teamA;
+    final r = onA ? m.result : -m.result;
+    final sets = [for (final x in m.sets) onA ? (x.a, x.b) : (x.b, x.a)];
+
+    s.matches++;
+    if (r > 0) {
+      s.wins++;
+      if (s.streak <= -3) s.darkRun = true;
+      s.streak = s.streak > 0 ? s.streak + 1 : 1;
+    } else {
+      s.streak = r < 0 ? (s.streak < 0 ? s.streak - 1 : -1) : 0;
+    }
+    s.bestStreak = max(s.bestStreak, s.streak);
+
+    if (sets.any((x) => x.$1 >= 4 && x.$2 == 0)) s.bagel = true;
+    if (r > 0 &&
+        sets.length >= 2 &&
+        sets.every((x) => x.$1 >= 4 && x.$2 == 0)) {
+      s.bulldozer = true;
+    }
+    if (r > 0 && sets.isNotEmpty && sets.first.$1 < sets.first.$2) {
+      s.remontada = true;
+    }
+    s.tiebreaks += sets
+        .where((x) => x.$1 == dm.gamesPerSet + 1 && x.$2 == dm.gamesPerSet)
+        .length;
+    if (m.gamesA + m.gamesB >= 30) s.marathon = true;
+
+    final against = _teamKey(theirs);
+    if (r < 0) s.beatenBy.add(against);
+    if (r > 0 && s.beatenBy.contains(against)) s.revenge = true;
+
+    if (eloOf[m] case (final d, final after)) {
+      if (d.result > 0 && d.chance < 0.35) s.exploit = true;
+      s.bestRating = max(s.bestRating, after);
+      ratings.add((dm.date, after - d.delta));
+      final low = ratings
+          .where((x) => _daysBetween(x.$1, dm.date) <= 30)
+          .map((x) => x.$2)
+          .reduce(min);
+      s.bestGain = max(s.bestGain, after - low);
+    }
+
+    for (final p in mine) {
+      if (p == playerId) continue;
+      s.partnerMatches[p] = (s.partnerMatches[p] ?? 0) + 1;
+      if (r > 0) s.partnerWins[p] = (s.partnerWins[p] ?? 0) + 1;
+    }
+    if (dm.place.isNotEmpty) {
+      s.placeMatches[dm.place] = (s.placeMatches[dm.place] ?? 0) + 1;
+    }
+    final week = _monday(dm.date);
+    s.weeks.add(week);
+    var run = 1;
+    while (s.weeks.contains(week.subtract(Duration(days: 7 * run)))) {
+      run++;
+    }
+    for (
+      var w = week.add(const Duration(days: 7));
+      s.weeks.contains(w);
+      w = w.add(const Duration(days: 7))
+    ) {
+      run++;
+    }
+    s.bestWeekRun = max(s.bestWeekRun, run);
+    final session = dm.sessionId.isEmpty
+        ? '${dm.date.toIso8601String()}|${dm.place}'
+        : dm.sessionId;
+    s.sessionMatches[session] = (s.sessionMatches[session] ?? 0) + 1;
+    if (dm.date.hour >= 21) s.night = true;
+
+    for (final (id, _, _, _, target, value) in _badgeDefs) {
+      if (value(s) >= target) unlocked.putIfAbsent(id, () => dm);
+    }
+  }
+
+  if (elo.firstAt[playerId] case final at?) unlocked['number_one'] = at;
+  final kings = [for (final l in leagueElos) ?l.firstAt[playerId]]
+    ..sort((a, b) => a.date.compareTo(b.date));
+  if (kings.isNotEmpty) unlocked['league_king'] = kings.first;
+
+  String? best(Map<String, int> m) => m.isEmpty
+      ? null
+      : m.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+
+  return [
+    for (final (id, category, label, condition, target, value) in _badgeDefs)
+      Badge(
+        id: id,
+        category: category,
+        label: label,
+        condition: condition,
+        value: unlocked.containsKey(id) ? max(value(s), target) : value(s),
+        target: target,
+        start: id == 'summit' ? eloStart.toInt() : 0,
+        unlockedBy: unlocked[id],
+        hint: switch (id) {
+          'loyal' => best(s.partnerMatches),
+          'duo' => best(s.partnerWins),
+          'regular' => best(s.placeMatches),
+          _ => null,
+        },
+      ),
+  ];
+}

@@ -12,20 +12,23 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
+/// Partage en image le widget sous le [RepaintBoundary] de [key].
+Future<void> shareImage(GlobalKey key, String fileName) async {
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 3);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/$fileName');
+  await file.writeAsBytes(bytes!.buffer.asUint8List());
+  await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+}
+
 /// Affiche l'aperçu du récap d'une session et permet de le partager en image.
 void showShareSheet(BuildContext context, AppStore store, Session session) {
   final cardKey = GlobalKey();
 
-  Future<void> share() async {
-    final boundary =
-        cardKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: 3);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/padelscore-session.png');
-    await file.writeAsBytes(bytes!.buffer.asUint8List());
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
-  }
+  Future<void> share() => shareImage(cardKey, 'padelscore-session.png');
 
   showModalBottomSheet<void>(
     context: context,
