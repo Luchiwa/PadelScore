@@ -20,7 +20,7 @@ Appli mobile pour noter ses sessions de padel entre amis (scores set par set) et
 | `lib/sharing.dart` | Logique pure de synchro : fusion local ↔ compte, traduction des joueurs d'un ami |
 | `lib/stats.dart` | Logique pure : stats joueur, Elo, paires, ligues, badges |
 | `lib/widgets.dart` | Widgets partagés (`AppCard`, `Num`, `Label`, `SessionCard`…) et formatage |
-| `lib/screens/` | Un fichier par écran |
+| `lib/screens/` | Un fichier par écran ; les morceaux d'un gros écran à part (`score_box.dart`, `place_field.dart`, `session_form_fields.dart`) |
 | `supabase/migrations/` | Schéma de la base, règles d'accès et fonctions RPC |
 | `test/` | Tests unitaires (stats, synchro) et tests de widgets (ligues, saisie des scores) |
 | `assets/` | Polices Barlow et icône de l'appli |

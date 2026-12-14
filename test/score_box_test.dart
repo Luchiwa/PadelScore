@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:padel_score/screens/session_form.dart';
+import 'package:padel_score/screens/score_box.dart';
 
 void main() {
   // Deux sets : ordre attendu A1, B1, A2, B2.

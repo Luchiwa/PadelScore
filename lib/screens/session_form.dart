@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../models.dart';
@@ -9,6 +8,9 @@ import '../places.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'place_field.dart';
+import 'score_box.dart';
+import 'session_form_fields.dart';
 
 class SessionFormScreen extends StatefulWidget {
   const SessionFormScreen({super.key, required this.store, this.existing});
@@ -237,7 +239,7 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             children: [
               Expanded(
                 flex: 3,
-                child: _TapField(
+                child: TapField(
                   label: 'Date',
                   value: DateFormat('EEE d MMM y', 'fr_FR').format(s.date),
                   onTap: _pickDate,
@@ -246,7 +248,7 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
               const SizedBox(width: 10),
               Expanded(
                 flex: 2,
-                child: _TapField(
+                child: TapField(
                   label: 'Heure',
                   value: DateFormat('HH:mm').format(s.date),
                   onTap: _pickTime,
@@ -273,13 +275,13 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             runSpacing: 8,
             children: [
               for (final p in store.players)
-                _Pill(
+                PlayerPill(
                   label: p.name,
                   status: store.linkStatusOf(p.id),
                   fill: s.playerIds.contains(p.id) ? kAccent : null,
                   onTap: () => _togglePlayer(p.id),
                 ),
-              _Pill(label: '+ Nouveau', muted: true, onTap: _newPlayer),
+              PlayerPill(label: '+ Nouveau', muted: true, onTap: _newPlayer),
             ],
           ),
           if (store.leagues.isNotEmpty && s.playerIds.length >= 2) ...[
@@ -297,17 +299,17 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             ),
             child: Row(
               children: [
-                _Segment(
+                FormatSegment(
                   label: '6 jeux',
                   selected: s.gamesPerSet == 6,
                   onTap: () => setState(() => s.gamesPerSet = 6),
                 ),
-                _Segment(
+                FormatSegment(
                   label: '9 jeux',
                   selected: s.gamesPerSet == 9,
                   onTap: () => setState(() => s.gamesPerSet = 9),
                 ),
-                _Segment(
+                FormatSegment(
                   label: s.gamesPerSet == 6 || s.gamesPerSet == 9
                       ? 'Perso…'
                       : '${s.gamesPerSet} jeux',
@@ -488,7 +490,7 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             runSpacing: 8,
             children: [
               for (final id in s.playerIds)
-                _Pill(
+                PlayerPill(
                   label: store.nameOf(id),
                   fill: m.teamA.contains(id)
                       ? kAccent
@@ -526,362 +528,6 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _TapField extends StatelessWidget {
-  const _TapField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Label(label),
-      const SizedBox(height: 6),
-      InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          height: 48,
-          width: double.infinity,
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: kCard,
-            border: Border.all(color: kLine),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(value, style: const TextStyle(fontSize: 15)),
-        ),
-      ),
-    ],
-  );
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    required this.onTap,
-    this.fill,
-    this.muted = false,
-    this.status,
-  });
-
-  final String label;
-
-  /// État du rattachement du joueur, pour son pictogramme.
-  final String? status;
-  final VoidCallback onTap;
-  final Color? fill;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: fill ?? Colors.transparent,
-    shape: StadiumBorder(
-      side: fill != null
-          ? BorderSide.none
-          : BorderSide(color: muted ? kMuted : kLine),
-    ),
-    child: InkWell(
-      customBorder: const StadiumBorder(),
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (status != null) ...[
-              PlayerMark(
-                status!,
-                size: 18,
-                color: fill != null
-                    ? kBg
-                    : (status == 'accepted' ? null : kMuted),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: fill != null ? kBg : (muted ? kMuted : kText),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _Segment extends StatelessWidget {
-  const _Segment({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Material(
-      color: selected ? kAccent : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? kBg : kText,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// Case de saisie du nombre de jeux d'une équipe dans un set.
-///
-/// La case se vide à la prise de focus (l'ancien score reste affiché en
-/// grisé) et passe à la suivante dès que le score saisi ne peut plus être
-/// complété par un second chiffre.
-class ScoreBox extends StatefulWidget {
-  const ScoreBox({
-    super.key,
-    required this.value,
-    required this.won,
-    required this.maxScore,
-    required this.last,
-    required this.onChanged,
-  });
-
-  final int value;
-  final bool won;
-
-  /// Plus grand score possible dans un set, pour savoir si un second chiffre
-  /// peut encore suivre.
-  final int maxScore;
-
-  /// Dernière case du match : la saisie ferme le clavier au lieu d'avancer.
-  final bool last;
-  final ValueChanged<int> onChanged;
-
-  @override
-  State<ScoreBox> createState() => _ScoreBoxState();
-}
-
-class _ScoreBoxState extends State<ScoreBox> {
-  late final _controller = TextEditingController(text: '${widget.value}');
-  late final _focus = FocusNode()..addListener(_onFocus);
-
-  // Vider la case garantit que retaper le même score (0 sur 0) est bien vu
-  // comme une saisie.
-  void _onFocus() {
-    if (_focus.hasFocus) {
-      _controller.clear();
-    } else if (_controller.text.isEmpty) {
-      _controller.text = '${widget.value}';
-    }
-  }
-
-  void _onChanged(String v) {
-    if (v.isEmpty) return;
-    final n = int.parse(v);
-    widget.onChanged(n);
-    if (v.length == 2 || n == 0 || n * 10 > widget.maxScore) {
-      widget.last ? _focus.unfocus() : _focus.nextFocus();
-    }
-  }
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 44,
-    height: 44,
-    child: TextField(
-      controller: _controller,
-      focusNode: _focus,
-      // Pas de poignée de curseur : elle recouvrirait la case du dessous.
-      enableInteractiveSelection: false,
-      keyboardType: TextInputType.number,
-      textInputAction: widget.last
-          ? TextInputAction.done
-          : TextInputAction.next,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(2),
-      ],
-      textAlign: TextAlign.center,
-      onChanged: _onChanged,
-      style: TextStyle(
-        fontFamily: kCondensed,
-        fontSize: 24,
-        fontWeight: FontWeight.w700,
-        color: widget.won ? kBg : kText,
-      ),
-      decoration: InputDecoration(
-        contentPadding: EdgeInsets.zero,
-        hintText: '${widget.value}',
-        hintStyle: const TextStyle(color: kMuted),
-        fillColor: widget.won ? kText : kBg,
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: widget.won ? kText : kLine),
-        ),
-      ),
-    ),
-  );
-}
-
-/// Champ de lieu avec suggestions : lieux déjà utilisés puis OpenStreetMap.
-class PlaceField extends StatefulWidget {
-  const PlaceField({
-    super.key,
-    required this.initial,
-    required this.known,
-    required this.onChanged,
-  });
-
-  final String initial;
-  final List<PlaceSuggestion> known;
-  final void Function(String name, String address) onChanged;
-
-  @override
-  State<PlaceField> createState() => _PlaceFieldState();
-}
-
-class _PlaceFieldState extends State<PlaceField> {
-  late final _controller = TextEditingController(text: widget.initial);
-  Timer? _debounce;
-  List<PlaceSuggestion> _remote = [];
-  bool _open = false;
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onText(String text) {
-    widget.onChanged(text, '');
-    _debounce?.cancel();
-    setState(() {
-      _open = true;
-      _remote = [];
-    });
-    final query = text.trim();
-    if (query.length < 3) return;
-    _debounce = Timer(const Duration(milliseconds: 400), () async {
-      final results = await searchPlaces(query);
-      if (mounted && _controller.text.trim() == query) {
-        setState(() => _remote = results);
-      }
-    });
-  }
-
-  void _select(PlaceSuggestion p) {
-    _controller.text = p.name;
-    widget.onChanged(p.name, p.address);
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _open = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final q = _controller.text.trim().toLowerCase();
-    final known = widget.known
-        .where((p) => p.name.toLowerCase().contains(q))
-        .take(3)
-        .toList();
-    final suggestions = !_open
-        ? const <PlaceSuggestion>[]
-        : [
-            ...known,
-            ..._remote.where((r) => known.every((k) => k.name != r.name)),
-          ];
-    return Column(
-      children: [
-        TextField(
-          controller: _controller,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            hintText: 'Club, ville…',
-            prefixIcon: Icon(Icons.place_outlined, color: kMuted),
-          ),
-          onTap: () => setState(() => _open = true),
-          onChanged: _onText,
-        ),
-        if (suggestions.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: kCard2,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                for (final p in suggestions)
-                  ListTile(
-                    dense: true,
-                    title: Text(
-                      p.name,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: p.address.isEmpty
-                        ? null
-                        : Text(
-                            p.address,
-                            style: const TextStyle(fontSize: 12, color: kMuted),
-                          ),
-                    trailing: p.count == null
-                        ? null
-                        : Text(
-                            '${p.count} session${p.count! > 1 ? 's' : ''}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: kAccent,
-                            ),
-                          ),
-                    onTap: () => _select(p),
-                  ),
-              ],
-            ),
-          ),
-      ],
     );
   }
 }
