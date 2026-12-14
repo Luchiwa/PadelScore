@@ -141,4 +141,32 @@ void main() {
     expect(pairs['a|b']!.matches, 2);
     expect(pairs['a|b']!.matchesWon, 1);
   });
+
+  test('une ligue ne garde que les matchs entre ses membres', () {
+    final matches = [
+      dated(
+        match(['a', 'b'], ['c', 'd'], [
+          [6, 4],
+        ]),
+        1,
+      ),
+      dated(
+        match(['a', 'b'], ['c', 'x'], [
+          [6, 4],
+        ]),
+        2,
+      ),
+      dated(
+        match(['a'], ['c'], [
+          [4, 6],
+        ]),
+        3,
+      ),
+    ];
+    final league = leagueMatches(matches, ['a', 'b', 'c', 'd']);
+    expect(league.map((m) => m.date.day), [1, 3]);
+    // L'Elo de la ligue ignore le match avec l'invité.
+    expect(computeElo(league).ratings.containsKey('x'), isFalse);
+    expect(computeElo(league).history['a']!.length, 3);
+  });
 }

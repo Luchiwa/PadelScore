@@ -275,12 +275,17 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
               for (final p in store.players)
                 _Pill(
                   label: p.name,
+                  status: store.linkStatusOf(p.id),
                   fill: s.playerIds.contains(p.id) ? kAccent : null,
                   onTap: () => _togglePlayer(p.id),
                 ),
               _Pill(label: '+ Nouveau', muted: true, onTap: _newPlayer),
             ],
           ),
+          if (store.leagues.isNotEmpty && s.playerIds.length >= 2) ...[
+            const SizedBox(height: 12),
+            _leagueInfo(),
+          ],
           const SizedBox(height: 18),
           const Label('Format des sets'),
           const SizedBox(height: 8),
@@ -334,14 +339,101 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
     );
   }
 
+  /// Indique dans quels classements la session comptera, d'après ses joueurs.
+  Widget _leagueInfo() {
+    Widget tag(String label, bool counts) => Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        border: Border.all(color: counts ? kAccent : kMuted),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            counts ? Icons.check : Icons.close,
+            size: 16,
+            color: counts ? kAccent : kMuted,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: counts ? kAccent : kMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    List<String> outsiders(League l) =>
+        s.playerIds.where((id) => !l.playerIds.contains(id)).toList();
+    final inLeagues = store.leagues.where((l) => outsiders(l).isEmpty);
+    // Ligues où il ne manque qu'un joueur : sans doute un invité.
+    final nearLeagues = store.leagues
+        .where((l) => outsiders(l).length == 1)
+        .toList();
+
+    return AppCard(
+      padding: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Label('Cette session compte pour'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              tag('Classement global', true),
+              for (final l in inLeagues) tag('Ligue ${l.name}', true),
+              for (final l in nearLeagues) tag('Ligue ${l.name}', false),
+            ],
+          ),
+          for (final l in nearLeagues) ...[
+            const SizedBox(height: 10),
+            Text(
+              '${store.nameOf(outsiders(l).single)} n\'est pas dans la ligue '
+              '${l.name} : les matchs avec ce joueur ne comptent que dans '
+              'le classement global.',
+              style: const TextStyle(fontSize: 13, color: kMuted),
+            ),
+            TextButton(
+              onPressed: () {
+                l.playerIds.add(outsiders(l).single);
+                store.saveLeague(l);
+                setState(() {});
+              },
+              child: Text(
+                'Ajouter ${store.nameOf(outsiders(l).single)} à ${l.name}',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _matchCard(int index, PadelMatch m) {
     Widget scoreRow(bool isA) {
       final team = isA ? m.teamA : m.teamB;
       return Row(
         children: [
           Expanded(
-            child: Text(
-              team.isEmpty ? '—' : store.teamName(team),
+            child: Text.rich(
+              TextSpan(
+                children: team.isEmpty
+                    ? const [TextSpan(text: '—')]
+                    : playerSpans(
+                        store,
+                        team,
+                        separator: ' + ',
+                        markColor: isA ? kAccent : kLoss,
+                      ),
+              ),
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -352,14 +444,20 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
           for (var i = 0; i < m.sets.length; i++)
             Padding(
               padding: const EdgeInsets.only(left: 8),
-              child: ScoreBox(
-                key: ValueKey('${identityHashCode(m)}-$i-$isA'),
-                value: isA ? m.sets[i].a : m.sets[i].b,
-                won: isA
-                    ? m.sets[i].a > m.sets[i].b
-                    : m.sets[i].b > m.sets[i].a,
-                onChanged: (v) =>
-                    setState(() => isA ? m.sets[i].a = v : m.sets[i].b = v),
+              // Ordre de saisie set par set : A1, B1, A2, B2…
+              child: FocusTraversalOrder(
+                order: NumericFocusOrder(i * 2 + (isA ? 0 : 1)),
+                child: ScoreBox(
+                  key: ValueKey('${identityHashCode(m)}-$i-$isA'),
+                  value: isA ? m.sets[i].a : m.sets[i].b,
+                  won: isA
+                      ? m.sets[i].a > m.sets[i].b
+                      : m.sets[i].b > m.sets[i].a,
+                  maxScore: s.gamesPerSet + 1,
+                  last: !isA && i == m.sets.length - 1,
+                  onChanged: (v) =>
+                      setState(() => isA ? m.sets[i].a = v : m.sets[i].b = v),
+                ),
               ),
             ),
         ],
@@ -401,9 +499,16 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          scoreRow(true),
-          const SizedBox(height: 8),
-          scoreRow(false),
+          FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
+              children: [
+                scoreRow(true),
+                const SizedBox(height: 8),
+                scoreRow(false),
+              ],
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -468,9 +573,13 @@ class _Pill extends StatelessWidget {
     required this.onTap,
     this.fill,
     this.muted = false,
+    this.status,
   });
 
   final String label;
+
+  /// État du rattachement du joueur, pour son pictogramme.
+  final String? status;
   final VoidCallback onTap;
   final Color? fill;
   final bool muted;
@@ -489,16 +598,28 @@ class _Pill extends StatelessWidget {
       child: Container(
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Center(
-          widthFactor: 1,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: fill != null ? kBg : (muted ? kMuted : kText),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (status != null) ...[
+              PlayerMark(
+                status!,
+                size: 18,
+                color: fill != null
+                    ? kBg
+                    : (status == 'accepted' ? null : kMuted),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: fill != null ? kBg : (muted ? kMuted : kText),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     ),
@@ -543,16 +664,29 @@ class _Segment extends StatelessWidget {
 }
 
 /// Case de saisie du nombre de jeux d'une équipe dans un set.
+///
+/// La case se vide à la prise de focus (l'ancien score reste affiché en
+/// grisé) et passe à la suivante dès que le score saisi ne peut plus être
+/// complété par un second chiffre.
 class ScoreBox extends StatefulWidget {
   const ScoreBox({
     super.key,
     required this.value,
     required this.won,
+    required this.maxScore,
+    required this.last,
     required this.onChanged,
   });
 
   final int value;
   final bool won;
+
+  /// Plus grand score possible dans un set, pour savoir si un second chiffre
+  /// peut encore suivre.
+  final int maxScore;
+
+  /// Dernière case du match : la saisie ferme le clavier au lieu d'avancer.
+  final bool last;
   final ValueChanged<int> onChanged;
 
   @override
@@ -561,9 +695,30 @@ class ScoreBox extends StatefulWidget {
 
 class _ScoreBoxState extends State<ScoreBox> {
   late final _controller = TextEditingController(text: '${widget.value}');
+  late final _focus = FocusNode()..addListener(_onFocus);
+
+  // Vider la case garantit que retaper le même score (0 sur 0) est bien vu
+  // comme une saisie.
+  void _onFocus() {
+    if (_focus.hasFocus) {
+      _controller.clear();
+    } else if (_controller.text.isEmpty) {
+      _controller.text = '${widget.value}';
+    }
+  }
+
+  void _onChanged(String v) {
+    if (v.isEmpty) return;
+    final n = int.parse(v);
+    widget.onChanged(n);
+    if (v.length == 2 || n == 0 || n * 10 > widget.maxScore) {
+      widget.last ? _focus.unfocus() : _focus.nextFocus();
+    }
+  }
 
   @override
   void dispose() {
+    _focus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -574,17 +729,19 @@ class _ScoreBoxState extends State<ScoreBox> {
     height: 44,
     child: TextField(
       controller: _controller,
+      focusNode: _focus,
+      // Pas de poignée de curseur : elle recouvrirait la case du dessous.
+      enableInteractiveSelection: false,
       keyboardType: TextInputType.number,
+      textInputAction: widget.last
+          ? TextInputAction.done
+          : TextInputAction.next,
       inputFormatters: [
         FilteringTextInputFormatter.digitsOnly,
         LengthLimitingTextInputFormatter(2),
       ],
       textAlign: TextAlign.center,
-      onTap: () => _controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _controller.text.length,
-      ),
-      onChanged: (v) => widget.onChanged(int.tryParse(v) ?? 0),
+      onChanged: _onChanged,
       style: TextStyle(
         fontFamily: kCondensed,
         fontSize: 24,
@@ -593,6 +750,8 @@ class _ScoreBoxState extends State<ScoreBox> {
       ),
       decoration: InputDecoration(
         contentPadding: EdgeInsets.zero,
+        hintText: '${widget.value}',
+        hintStyle: const TextStyle(color: kMuted),
         fillColor: widget.won ? kText : kBg,
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),

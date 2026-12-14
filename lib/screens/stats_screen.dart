@@ -18,6 +18,7 @@ class _StatsScreenState extends State<StatsScreen> {
   static const _periods = ['Tout', 'Cette année', '3 mois', '30 jours'];
   int _period = 0;
   String? _playerId;
+  String? _leagueId;
 
   DateTime? get _from {
     final now = DateTime.now();
@@ -33,13 +34,16 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final playerId = store.playerById(_playerId)?.id ?? store.meId!;
+    final league = store.leagueById(_leagueId);
+    List<DatedMatch> scoped(List<DatedMatch> matches) =>
+        league == null ? matches : leagueMatches(matches, league.playerIds);
     final st = computeStats(
       playerId,
-      flattenMatches(store.sessions, from: _from),
+      scoped(flattenMatches(store.sessions, from: _from)),
     );
-    // L'Elo se calcule toujours sur tout l'historique.
+    // L'Elo se calcule toujours sur tout l'historique (de la ligue choisie).
     final eloHistory =
-        computeElo(flattenMatches(store.sessions)).history[playerId] ??
+        computeElo(scoped(flattenMatches(store.sessions))).history[playerId] ??
         const <double>[];
 
     List<MapEntry<String, Tally>> sorted(Map<String, Tally> m) =>
@@ -73,6 +77,14 @@ class _StatsScreenState extends State<StatsScreen> {
               ),
             ],
           ),
+          if (store.leagues.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            LeagueChips(
+              store: store,
+              selected: league?.id,
+              onSelected: (id) => setState(() => _leagueId = id),
+            ),
+          ],
           const SizedBox(height: 12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -99,9 +111,11 @@ class _StatsScreenState extends State<StatsScreen> {
           ),
           const SizedBox(height: 16),
           if (st.total.matches == 0)
-            const Text(
-              'Aucun match sur cette période.',
-              style: TextStyle(color: kMuted),
+            Text(
+              league == null
+                  ? 'Aucun match sur cette période.'
+                  : 'Aucun match dans cette ligue sur cette période.',
+              style: const TextStyle(color: kMuted),
             )
           else ...[
             TallyTiles(st.total),
@@ -111,7 +125,7 @@ class _StatsScreenState extends State<StatsScreen> {
                 child: Column(
                   children: [
                     SectionTitle(
-                      'Évolution Elo',
+                      league == null ? 'Évolution Elo' : 'Elo dans la ligue',
                       trailing:
                           '${eloHistory.first.round()} → ${eloHistory.last.round()}',
                     ),
@@ -165,11 +179,13 @@ class _StatsScreenState extends State<StatsScreen> {
               title: 'Avec mes partenaires',
               entries: partners,
               nameOf: store.nameOf,
+              statusOf: store.linkStatusOf,
             ),
             _TallyList(
               title: 'Face-à-face',
               entries: opponents,
               nameOf: store.nameOf,
+              statusOf: store.linkStatusOf,
             ),
             _TallyList(title: 'Par lieu', entries: places, nameOf: (n) => n),
             const SectionTitle('Badges'),
@@ -259,11 +275,15 @@ class _TallyList extends StatelessWidget {
     required this.title,
     required this.entries,
     required this.nameOf,
+    this.statusOf,
   });
 
   final String title;
   final List<MapEntry<String, Tally>> entries;
   final String Function(String key) nameOf;
+
+  /// État du rattachement du joueur, pour son pictogramme.
+  final String? Function(String key)? statusOf;
 
   @override
   Widget build(BuildContext context) {
@@ -282,12 +302,13 @@ class _TallyList extends StatelessWidget {
                   Expanded(
                     child: Text.rich(
                       TextSpan(
-                        text: nameOf(e.key),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                         children: [
+                          ...markSpans(statusOf?.call(e.key)),
+                          TextSpan(text: nameOf(e.key)),
                           TextSpan(
                             text:
                                 ' · ${e.value.matches} match${e.value.matches > 1 ? 's' : ''}',

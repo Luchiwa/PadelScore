@@ -8,6 +8,8 @@ Appli mobile pour suivre ses sessions de padel entre amis et en tirer des statis
 - **Joueurs mémorisés** : les partenaires sont réutilisés d'une session à l'autre.
 - **Statistiques** : % de matchs, sets et jeux gagnés, par période et par joueur ; bilan avec chaque partenaire, contre chaque adversaire et par lieu ; série en cours, record, plus large victoire, bête noire, badges.
 - **Classement** : Elo du groupe (calculé par équipe, adapté aux partenaires tournants) et meilleure paire.
+- **Ligues** : un classement et des stats par groupe de joueurs (collègues, amis…), en plus du classement global. Un match compte dans une ligue quand tous ses joueurs en font partie.
+- **Compte (facultatif)** : sauvegarde des données, amis par code d'invitation, et rattachement d'un ami à un joueur déjà saisi. L'ami valide les sessions concernées, qui comptent alors dans ses stats (en lecture seule pour lui).
 - **Partage** : récap d'une session en image, à envoyer par n'importe quelle appli.
 
 ## Lancer le projet
@@ -28,6 +30,8 @@ flutter build ios        # nécessite un Mac, Xcode et une équipe de signature
 | --- | --- |
 | `lib/models.dart` | Joueur, session, match, set ; sérialisation JSON |
 | `lib/store.dart` | État de l'appli et sauvegarde locale |
+| `lib/cloud.dart` | Compte Supabase : connexion, synchronisation, amis, rattachements |
+| `lib/sharing.dart` | Fusion téléphone ↔ compte et traduction des joueurs d'un ami (pur Dart, testé) |
 | `lib/stats.dart` | Calcul des statistiques, de l'Elo et des badges (pur Dart, testé) |
 | `lib/places.dart` | Recherche de lieux |
 | `lib/theme.dart` | Couleurs et thème (`kAccent` pour la couleur d'accent) |
@@ -35,7 +39,9 @@ flutter build ios        # nécessite un Mac, Xcode et une équipe de signature
 
 ## Données et vie privée
 
-- Tout est stocké **sur le téléphone**, dans un fichier JSON du dossier de l'appli. Pas de compte, pas de serveur. Désinstaller l'appli efface les données.
+- Sans compte, tout reste **sur le téléphone**, dans un fichier JSON du dossier de l'appli. Désinstaller l'appli efface alors les données.
+- Avec un compte, joueurs, sessions et ligues sont copiés sur [Supabase](https://supabase.com) (hébergé en Europe). Le téléphone reste la référence et l'appli fonctionne hors ligne.
+- Un ami rattaché à l'un de tes joueurs voit les sessions où ce joueur apparaît, ainsi que les noms de tes joueurs. Il ne voit ni tes autres sessions ni tes ligues, et ne peut rien modifier.
 - La recherche de lieux envoie le texte saisi au service [Photon](https://photon.komoot.io) (données OpenStreetMap). Hors ligne, le lieu reste saisissable librement.
 
 ## Règles de calcul
@@ -46,7 +52,7 @@ flutter build ios        # nécessite un Mac, Xcode et une équipe de signature
 
 ## Pistes
 
-Comptes et amis (rattacher un ami à un joueur existant), export/import des données, score en direct, tournois Americano.
+Ligues partagées entre amis, export/import des données, score en direct, tournois Americano.
 
 ## Crédits
 

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../cloud.dart';
 import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account.dart';
 import 'players.dart';
 import 'session_form.dart';
 
@@ -18,9 +20,15 @@ void openSessionForm(BuildContext context, AppStore store, [Session? s]) {
 }
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.store, required this.onSeeAll});
+  const HomeScreen({
+    super.key,
+    required this.store,
+    required this.cloud,
+    required this.onSeeAll,
+  });
 
   final AppStore store;
+  final Cloud cloud;
   final VoidCallback onSeeAll;
 
   @override
@@ -72,6 +80,36 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
                 icon: const Icon(Icons.group_outlined, color: kAccent),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: cloud.user == null ? 'Compte' : 'Profil et amis',
+                style: IconButton.styleFrom(
+                  backgroundColor: kCard2,
+                  fixedSize: const Size(44, 44),
+                ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AccountScreen(store: store, cloud: cloud),
+                  ),
+                ),
+                // Pastille : une demande de rattachement attend ma réponse.
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(
+                      cloud.user == null ? Icons.person_outline : Icons.person,
+                      color: kAccent,
+                    ),
+                    if (cloud.incoming.any((l) => !l.accepted))
+                      const Positioned(
+                        right: -2,
+                        top: -2,
+                        child: CircleAvatar(radius: 5, backgroundColor: kLoss),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),

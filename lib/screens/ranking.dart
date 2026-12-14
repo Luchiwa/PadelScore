@@ -1,18 +1,43 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
 import '../stats.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'league_form.dart';
 
-class RankingScreen extends StatelessWidget {
+class RankingScreen extends StatefulWidget {
   const RankingScreen({super.key, required this.store});
 
   final AppStore store;
 
   @override
+  State<RankingScreen> createState() => _RankingScreenState();
+}
+
+class _RankingScreenState extends State<RankingScreen> {
+  String? _leagueId;
+
+  AppStore get store => widget.store;
+
+  Future<void> _editLeague([League? existing]) async {
+    final saved = await Navigator.push<League>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LeagueFormScreen(store: store, existing: existing),
+      ),
+    );
+    if (saved != null) setState(() => _leagueId = saved.id);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final matches = flattenMatches(store.sessions);
+    final league = store.leagueById(_leagueId);
+    final allMatches = flattenMatches(store.sessions);
+    final matches = league == null
+        ? allMatches
+        : leagueMatches(allMatches, league.playerIds);
     final elo = computeElo(matches);
     final ranking = elo.ranking;
 
@@ -29,11 +54,25 @@ class RankingScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
         children: [
           const Num('Classement', size: 34),
+          const SizedBox(height: 12),
+          LeagueChips(
+            store: store,
+            selected: league?.id,
+            onSelected: (id) => setState(() => _leagueId = id),
+            onAdd: _editLeague,
+          ),
           const SizedBox(height: 16),
+          if (league != null) ...[
+            _leagueHeader(league, matches.length, elo, allMatches),
+            const SizedBox(height: 16),
+          ],
           if (ranking.isEmpty)
-            const Text(
-              'Le classement apparaîtra après le premier match.',
-              style: TextStyle(color: kMuted),
+            Text(
+              league == null
+                  ? 'Le classement apparaîtra après le premier match.'
+                  : 'Aucun match entre les joueurs de cette ligue pour '
+                        'l\'instant.',
+              style: const TextStyle(color: kMuted),
             )
           else
             AppCard(
@@ -65,7 +104,11 @@ class RankingScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Label('Meilleure paire'),
+                  Label(
+                    league == null
+                        ? 'Meilleure paire'
+                        : 'Meilleure paire de la ligue',
+                  ),
                   const SizedBox(height: 6),
                   Num(store.teamName(bestPair.key.split('|')), size: 24),
                   const SizedBox(height: 6),
@@ -82,6 +125,47 @@ class RankingScreen extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _leagueHeader(
+    League league,
+    int matchCount,
+    EloResult elo,
+    List<DatedMatch> allMatches,
+  ) {
+    final mine = elo.ratings[store.meId];
+    final global = computeElo(allMatches).ratings[store.meId];
+    return AppCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Num('Ligue ${league.name}', size: 22),
+                const SizedBox(height: 4),
+                Text(
+                  '${league.playerIds.length} joueurs · $matchCount '
+                  'match${matchCount > 1 ? 's' : ''}',
+                  style: const TextStyle(fontSize: 13, color: kMuted),
+                ),
+                if (mine != null && global != null)
+                  Text(
+                    'Ton Elo ici : ${mine.round()} · global : '
+                    '${global.round()}',
+                    style: const TextStyle(fontSize: 13, color: kMuted),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Modifier la ligue',
+            onPressed: () => _editLeague(league),
+            icon: const Icon(Icons.edit_outlined, color: kText),
+          ),
         ],
       ),
     );
@@ -105,8 +189,8 @@ class RankingScreen extends StatelessWidget {
         children: [
           SizedBox(width: 28, child: Text('$rank', style: style)),
           Expanded(
-            child: Text(
-              store.nameOf(id),
+            child: Text.rich(
+              TextSpan(children: playerSpans(store, [id])),
               style: style,
               overflow: TextOverflow.ellipsis,
             ),

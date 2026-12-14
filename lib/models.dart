@@ -6,15 +6,35 @@ String newId() =>
     '${DateTime.now().microsecondsSinceEpoch}-${_rng.nextInt(1 << 32)}';
 
 class Player {
-  Player({required this.id, required this.name});
+  Player({
+    required this.id,
+    required this.name,
+    this.linkedUserId,
+    this.linkStatus,
+  });
 
   final String id;
   String name;
 
-  factory Player.fromJson(Map<String, dynamic> j) =>
-      Player(id: j['id'] as String, name: j['name'] as String);
+  /// Compte ami rattaché à ce joueur, et état du rattachement :
+  /// 'pending' (demande envoyée) ou 'accepted'. Copie de ce que dit le
+  /// serveur, jamais modifiée localement.
+  String? linkedUserId;
+  String? linkStatus;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  factory Player.fromJson(Map<String, dynamic> j) => Player(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    linkedUserId: j['linkedUserId'] as String?,
+    linkStatus: j['linkStatus'] as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (linkedUserId != null) 'linkedUserId': linkedUserId,
+    if (linkStatus != null) 'linkStatus': linkStatus,
+  };
 }
 
 class SetScore {
@@ -75,9 +95,14 @@ class Session {
     required this.playerIds,
     this.gamesPerSet = 6,
     required this.matches,
+    this.sharedBy,
   });
 
   final String id;
+
+  /// Nom de l'ami qui a saisi la session, quand elle vient d'un
+  /// rattachement : elle est alors en lecture seule.
+  final String? sharedBy;
   DateTime date;
   String placeName;
   String placeAddress;
@@ -98,10 +123,12 @@ class Session {
       for (final m in j['matches'] as List)
         PadelMatch.fromJson(m as Map<String, dynamic>),
     ],
+    sharedBy: j['sharedBy'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (sharedBy != null) 'sharedBy': sharedBy,
     'date': date.toIso8601String(),
     'placeName': placeName,
     'placeAddress': placeAddress,
@@ -111,4 +138,26 @@ class Session {
   };
 
   Session copy() => Session.fromJson(toJson());
+}
+
+/// Groupe de joueurs avec son propre classement. Un match compte dans la
+/// ligue quand tous ses joueurs en sont membres.
+class League {
+  League({required this.id, required this.name, required this.playerIds});
+
+  final String id;
+  String name;
+  List<String> playerIds;
+
+  factory League.fromJson(Map<String, dynamic> j) => League(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    playerIds: List<String>.from(j['playerIds'] as List),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'playerIds': playerIds,
+  };
 }

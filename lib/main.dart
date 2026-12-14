@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'cloud.dart';
 import 'screens/home.dart';
 import 'screens/ranking.dart';
 import 'screens/sessions.dart';
@@ -15,13 +16,15 @@ Future<void> main() async {
   await initializeDateFormatting('fr_FR');
   final store = AppStore();
   await store.load();
-  runApp(PadelApp(store: store));
+  await Cloud.init();
+  runApp(PadelApp(store: store, cloud: Cloud(store)));
 }
 
 class PadelApp extends StatelessWidget {
-  const PadelApp({super.key, required this.store});
+  const PadelApp({super.key, required this.store, required this.cloud});
 
   final AppStore store;
+  final Cloud cloud;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -32,9 +35,10 @@ class PadelApp extends StatelessWidget {
     supportedLocales: const [Locale('fr')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     home: ListenableBuilder(
-      listenable: store,
-      builder: (context, _) =>
-          store.me == null ? _Welcome(store: store) : _Shell(store: store),
+      listenable: Listenable.merge([store, cloud]),
+      builder: (context, _) => store.me == null
+          ? _Welcome(store: store)
+          : _Shell(store: store, cloud: cloud),
     ),
   );
 }
@@ -105,9 +109,10 @@ class _WelcomeState extends State<_Welcome> {
 }
 
 class _Shell extends StatefulWidget {
-  const _Shell({required this.store});
+  const _Shell({required this.store, required this.cloud});
 
   final AppStore store;
+  final Cloud cloud;
 
   @override
   State<_Shell> createState() => _ShellState();
@@ -121,8 +126,12 @@ class _ShellState extends State<_Shell> {
     final store = widget.store;
     return Scaffold(
       body: switch (_tab) {
-        0 => HomeScreen(store: store, onSeeAll: () => setState(() => _tab = 1)),
-        1 => SessionsScreen(store: store),
+        0 => HomeScreen(
+          store: store,
+          cloud: widget.cloud,
+          onSeeAll: () => setState(() => _tab = 1),
+        ),
+        1 => SessionsScreen(store: store, cloud: widget.cloud),
         2 => StatsScreen(store: store),
         _ => RankingScreen(store: store),
       },

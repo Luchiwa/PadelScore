@@ -21,6 +21,22 @@ List<DatedMatch> flattenMatches(Iterable<Session> sessions, {DateTime? from}) {
   ];
 }
 
+/// Matchs d'une ligue : ceux dont tous les joueurs en sont membres.
+List<DatedMatch> leagueMatches(
+  List<DatedMatch> matches,
+  Iterable<String> memberIds,
+) {
+  final members = memberIds.toSet();
+  return [
+    for (final dm in matches)
+      if (dm.match.teamA.isNotEmpty &&
+          dm.match.teamB.isNotEmpty &&
+          dm.match.teamA.every(members.contains) &&
+          dm.match.teamB.every(members.contains))
+        dm,
+  ];
+}
+
 class Tally {
   int matchesWon = 0;
   int matchesLost = 0;

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -324,9 +326,13 @@ class SessionCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
-                '${session.playerIds.map(store.nameOf).join(', ')} · '
-                '$n match${n > 1 ? 's' : ''}',
+              Text.rich(
+                TextSpan(
+                  children: [
+                    ...playerSpans(store, session.playerIds),
+                    TextSpan(text: ' · $n match${n > 1 ? 's' : ''}'),
+                  ],
+                ),
                 style: const TextStyle(fontSize: 13, color: kMuted),
               ),
               const SizedBox(height: 8),
@@ -352,6 +358,36 @@ class SessionCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (session.sharedBy != null)
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kAccent,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Saisie par ${session.sharedBy}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: kBg,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.lock_outline, size: 14, color: kMuted),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'Lecture seule',
+                      style: TextStyle(fontSize: 12, color: kMuted),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -393,3 +429,134 @@ Future<String?> askText(
     ),
   );
 }
+
+/// Choix du classement : global ou l'une des ligues. [onAdd] ajoute une
+/// pastille « + Ligue ».
+class LeagueChips extends StatelessWidget {
+  const LeagueChips({
+    super.key,
+    required this.store,
+    required this.selected,
+    required this.onSelected,
+    this.onAdd,
+  });
+
+  final AppStore store;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
+  final VoidCallback? onAdd;
+
+  Widget _chip(String label, String? id) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: ChoiceChip(
+      label: Text(label),
+      selected: selected == id,
+      showCheckmark: false,
+      selectedColor: kAccent,
+      backgroundColor: kBg,
+      labelStyle: TextStyle(
+        fontWeight: FontWeight.w700,
+        color: selected == id ? kBg : kText,
+      ),
+      onSelected: (_) => onSelected(id),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        _chip('Global', null),
+        for (final l in store.leagues) _chip(l.name, l.id),
+        if (onAdd != null)
+          ActionChip(
+            label: const Text('+ Ligue'),
+            backgroundColor: kBg,
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: kMuted,
+            ),
+            onPressed: onAdd,
+          ),
+      ],
+    ),
+  );
+}
+
+/// Pictogramme devant un joueur : compte rattaché ('accepted') ou demande en
+/// attente ('pending'). Un joueur simplement saisi n'en a pas.
+class PlayerMark extends StatelessWidget {
+  const PlayerMark(this.status, {super.key, this.size = 16, this.color});
+
+  final String status;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => status == 'accepted'
+      ? Icon(
+          Icons.check_circle_outline,
+          size: size,
+          color: color ?? kAccent,
+          semanticLabel: 'Compte PadelScore',
+        )
+      : Semantics(
+          label: 'Demande en attente',
+          child: CustomPaint(
+            size: Size.square(size),
+            painter: _DashedCircle(color ?? kMuted),
+          ),
+        );
+}
+
+class _DashedCircle extends CustomPainter {
+  const _DashedCircle(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width / 9
+      ..strokeCap = StrokeCap.round;
+    final rect = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: size.width * 0.4,
+    );
+    for (var i = 0; i < 8; i++) {
+      canvas.drawArc(rect, i * pi / 4, pi / 8, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedCircle old) => old.color != color;
+}
+
+List<InlineSpan> markSpans(String? status, {Color? color, double size = 14}) =>
+    [
+      if (status != null)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: PlayerMark(status, size: size, color: color),
+          ),
+        ),
+    ];
+
+/// Noms de joueurs précédés de leur pictogramme, pour un `Text.rich`.
+List<InlineSpan> playerSpans(
+  AppStore store,
+  List<String> ids, {
+  String separator = ', ',
+  Color? markColor,
+}) => [
+  for (var i = 0; i < ids.length; i++) ...[
+    if (i > 0) TextSpan(text: separator),
+    ...markSpans(store.linkStatusOf(ids[i]), color: markColor),
+    TextSpan(text: store.nameOf(ids[i])),
+  ],
+];
