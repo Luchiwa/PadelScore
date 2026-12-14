@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models.dart';
+import '../pairings.dart';
 import '../places.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -13,10 +14,19 @@ import 'score_box.dart';
 import 'session_form_fields.dart';
 
 class SessionFormScreen extends StatefulWidget {
-  const SessionFormScreen({super.key, required this.store, this.existing});
+  const SessionFormScreen({
+    super.key,
+    required this.store,
+    this.existing,
+    this.replayOf,
+  });
 
   final AppStore store;
   final Session? existing;
+
+  /// Session à rejouer : la nouvelle en reprend les joueurs, le lieu, le
+  /// format et les paires du dernier match.
+  final Session? replayOf;
 
   @override
   State<SessionFormScreen> createState() => _SessionFormScreenState();
@@ -30,8 +40,17 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
   @override
   void initState() {
     super.initState();
+    final replayOf = widget.replayOf;
     s =
         widget.existing?.copy() ??
+        (replayOf != null
+            ? replaySession(
+                replayOf,
+                id: newId(),
+                now: DateTime.now(),
+                knownPlayers: {for (final p in store.players) p.id},
+              )
+            : null) ??
         Session(
           id: newId(),
           date: DateTime.now(),
@@ -110,32 +129,34 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
     setState(() => s.gamesPerSet = n);
   }
 
+  /// Ajoute un match avec une combinaison pas encore jouée.
   void _addMatch() {
-    final p = s.playerIds;
-    if (p.length < 2) {
+    if (s.playerIds.length < 2) {
       _toast('Sélectionne au moins 2 joueurs');
       return;
     }
-    final n = s.matches.length;
-    List<String> a;
-    List<String> b;
-    if (p.length == 4) {
-      // Les 3 façons de former deux paires, à tour de rôle.
-      const pairings = [
-        [0, 1, 2, 3],
-        [0, 2, 1, 3],
-        [0, 3, 1, 2],
-      ];
-      final q = pairings[n % 3];
-      a = [p[q[0]], p[q[1]]];
-      b = [p[q[2]], p[q[3]]];
-    } else {
-      a = [p[n % p.length]];
-      b = [p[(n + 1) % p.length]];
-    }
+    final p = otherPairs(s.playerIds, s.matches);
     setState(
-      () => s.matches.add(PadelMatch(teamA: a, teamB: b, sets: [SetScore()])),
+      () =>
+          s.matches.add(PadelMatch(teamA: p.a, teamB: p.b, sets: [SetScore()])),
     );
+  }
+
+  void _rematch() {
+    final last = s.matches.last;
+    if (last.teamA.isEmpty || last.teamA.length != last.teamB.length) {
+      return _toast('Le match précédent n\'a pas deux équipes complètes');
+    }
+    setState(() => s.matches.add(rematch(last)));
+  }
+
+  void _swapPairs(PadelMatch m) {
+    final p = swapPairs(s.playerIds, m);
+    if (p == null) return;
+    setState(() {
+      m.teamA = p.a;
+      m.teamB = p.b;
+    });
   }
 
   /// Équipe 1 → équipe 2 → au repos → équipe 1.
@@ -235,6 +256,35 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (widget.replayOf case final old?) ...[
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: const BoxDecoration(
+                color: kCard2,
+                border: Border(left: BorderSide(color: kAccent, width: 3)),
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+              ),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: '↻ Comme le '),
+                    TextSpan(
+                      text: fmtDate(old.date),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    TextSpan(
+                      text: s.playerIds.length < old.playerIds.length
+                          ? ' : même lieu, même format, sans les joueurs '
+                                'supprimés depuis.'
+                          : ' : mêmes joueurs, même lieu, même format.',
+                    ),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 13, height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           Row(
             children: [
               Expanded(
@@ -324,22 +374,31 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
             _matchCard(i, s.matches[i]),
             const SizedBox(height: 12),
           ],
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              foregroundColor: kText,
-              side: const BorderSide(color: kMuted),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+          if (s.matches.isEmpty)
+            _addButton('+ Ajouter un match', _addMatch)
+          else
+            Row(
+              children: [
+                Expanded(child: _addButton('↻ Revanche', _rematch)),
+                const SizedBox(width: 8),
+                Expanded(child: _addButton('⇄ Autres paires', _addMatch)),
+              ],
             ),
-            onPressed: _addMatch,
-            child: const Text('+ Ajouter un match'),
-          ),
         ],
       ),
     );
   }
+
+  Widget _addButton(String label, VoidCallback onPressed) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      foregroundColor: kText,
+      side: const BorderSide(color: kMuted),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    onPressed: onPressed,
+    child: Text(label),
+  );
 
   /// Indique dans quels classements la session comptera, d'après ses joueurs.
   Widget _leagueInfo() {
@@ -472,7 +531,28 @@ class _SessionFormScreenState extends State<SessionFormScreen> {
         children: [
           Row(
             children: [
-              Expanded(child: Num('Match ${index + 1}', size: 20)),
+              Num('Match ${index + 1}', size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: s.playerIds.length == 4 && m.teamA.length == 2
+                    ? Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: kText,
+                            side: const BorderSide(color: kLine),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _swapPairs(m),
+                          child: const Text(
+                            '⇄ Inverser les paires',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                    : const SizedBox(),
+              ),
               IconButton(
                 tooltip: 'Supprimer le match',
                 onPressed: () => setState(() => s.matches.removeAt(index)),

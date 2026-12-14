@@ -88,6 +88,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
               session: s,
               store: store,
               onTap: () => openSession(context, store, widget.cloud, s),
+              onReplay: () => openReplay(context, store, s),
             ),
             const SizedBox(height: 12),
           ],

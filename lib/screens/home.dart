@@ -19,6 +19,16 @@ void openSessionForm(BuildContext context, AppStore store, [Session? s]) {
   );
 }
 
+/// Nouvelle session avec les mêmes joueurs, lieu et format que [s].
+void openReplay(BuildContext context, AppStore store, Session s) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => SessionFormScreen(store: store, replayOf: s),
+    ),
+  );
+}
+
 /// Ouvre une session : le formulaire pour les miennes, une feuille en
 /// lecture seule pour celles saisies par un ami. [cloud] null : pas de
 /// retrait possible (tests).
@@ -283,6 +293,7 @@ class HomeScreen extends StatelessWidget {
               session: s,
               store: store,
               onTap: () => openSession(context, store, cloud, s),
+              onReplay: () => openReplay(context, store, s),
             ),
             const SizedBox(height: 12),
           ],

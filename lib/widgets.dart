@@ -268,11 +268,15 @@ class SessionCard extends StatelessWidget {
     required this.session,
     required this.store,
     required this.onTap,
+    this.onReplay,
   });
 
   final Session session;
   final AppStore store;
   final VoidCallback onTap;
+
+  /// Rejouer avec les mêmes : jamais pour une session saisie par un ami.
+  final VoidCallback? onReplay;
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +355,16 @@ class SessionCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (onReplay != null && session.sharedBy == null)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kAccent,
+                        side: const BorderSide(color: kAccent, width: 1.5),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: onReplay,
+                      child: const Text('↻ Rejouer'),
+                    ),
                   IconButton(
                     tooltip: 'Partager',
                     onPressed: () => showShareSheet(context, store, session),
